@@ -5,7 +5,6 @@
 #include <linux/types.h>
 #include <linux/completion.h>
 #include <linux/device.h>
-#include <linux/extcon-provider.h>
 #include <linux/mutex.h>
 #include <linux/notifier.h>
 #include <linux/power_supply.h>
@@ -101,11 +100,6 @@ enum uvdm_state {
 	USBPD_UVDM_CONNECT,
 };
 
-enum usb_connector_type {
-	USB_CONNECTOR_TYPE_TYPEC,
-	USB_CONNECTOR_TYPE_MICRO_USB,
-};
-
 enum usb_port_id {
 	USB_1_PORT_ID,
 	USB_2_PORT_ID,
@@ -175,8 +169,8 @@ enum usb_property_id {
 	USB_TEMP,
 	USB_REAL_TYPE,
 	USB_TYPEC_COMPLIANT,
-	USB_SCOPE,
-	USB_CONNECTOR_TYPE,
+	USB_SCOPE_RESERVED,
+	USB_CONNECTOR_TYPE_RESERVED,
 	F_ACTIVE,
 	USB_NUM_PORTS,
 	USB_PROP_MAX,
@@ -567,8 +561,6 @@ struct battery_chg_dev {
 	u8				*digest;
 	bool				slave_fg_verify_flag;
 	u32				*ss_auth_data;
-	/* extcon for VBUS/ID notification for USB for micro USB */
-	struct extcon_dev		*extcon;
 	u32				*thermal_levels;
 	const char			*wls_fw_name;
 	int				curr_thermal_level;
@@ -599,8 +591,6 @@ struct battery_chg_dev {
 	u32				last_fcc_ua;
 	u32 usb_icl_ua[NUM_USB_PORTS];
 	u32 thermal_fcc_step;
-	u32 connector_type;
-	u32 usb_prev_mode;
 	bool restrict_chg_en;
 	u8 chg_ctrl_start_thr;
 	u8 chg_ctrl_end_thr;
@@ -617,7 +607,6 @@ struct battery_chg_dev {
 	bool				initialized;
 	bool				notify_en;
 	bool				error_prop;
-	bool				micro_usb;
 	const struct battery_charger_config	*config;
 #ifdef CONFIG_QTI_CHARGER_NFC_VREG
 	struct bharger_regulator	nfc_vreg;
