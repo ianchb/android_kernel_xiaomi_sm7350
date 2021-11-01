@@ -16,7 +16,6 @@
 #ifdef CONFIG_QTI_CHARGER_NFC_VREG
 #include "qti_charger_boost_lib.h"
 #endif
-#include "qti_typec_class.h"
 
 
 #define MSG_OWNER_BC			32778
@@ -557,7 +556,6 @@ struct battery_chg_dev {
 	struct device			*dev;
 	struct class			battery_class;
 	struct pmic_glink_client	*client;
-	struct typec_role_class		*typec_class;
 	struct mutex			rw_lock;
 	struct rw_semaphore		state_sem;
 	struct completion		ack;

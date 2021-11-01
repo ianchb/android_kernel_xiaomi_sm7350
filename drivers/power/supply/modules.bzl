@@ -14,8 +14,6 @@ def register_modules(registry):
             "drivers/power/supply/qti_battery_charger_xiaomi.c",
             "drivers/power/supply/qti_charger_boost_lib.c",
             "drivers/power/supply/qti_charger_boost_lib.h",
-            "drivers/power/supply/qti_typec_class.c",
-            "drivers/power/supply/qti_typec_class.h",
         ],
         deps = [
             # do not sort
