@@ -394,9 +394,29 @@ static void __iomem *map_prop_mem(const char *propname)
 	}
 
 	addr = of_iomap(np, 0);
+	of_node_put(np);
 	if (!addr)
 		pr_err("Unable to map memory for DT property: %s\n", propname);
 	return addr;
+}
+
+static void qcom_dload_clear_display_config(void)
+{
+	struct device_node *np;
+	void __iomem *addr;
+
+	np = of_find_compatible_node(NULL, NULL, "qcom,msm-imem-display_config_offset");
+	if (!np)
+		return;
+	addr = of_iomap(np, 0);
+	of_node_put(np);
+	if (!addr)
+		return;
+
+	/* Ask XBL to use the fixed framebuffer for the ramdump screen. */
+	writel(0xdead4ead, addr);
+	iounmap(addr);
+	dump_mode = QCOM_DOWNLOAD_BOTHDUMP;
 }
 
 static int qcom_dload_probe(struct platform_device *pdev)
@@ -428,6 +448,7 @@ static int qcom_dload_probe(struct platform_device *pdev)
 	}
 
 	poweroff->dload_dest_addr = map_prop_mem("qcom,msm-imem-dload-type");
+	qcom_dload_clear_display_config();
 	msm_enable_dump_mode(enable_dump);
 	dump_mode = qcom_scm_get_download_mode(&temp) ? dump_mode : temp;
 	pr_info("%s: Current dump mode: 0x%x\n", __func__, dump_mode);
