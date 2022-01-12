@@ -406,7 +406,7 @@ static int entry_dwc3_gadget_vbus_draw(struct kretprobe_instance *ri,
 	 * Only set power supply for generic phy subsystem
 	 * usb-phy case wil be handled in gadget.c
 	 */
-	if (dwc->usb2_phy)
+	if (dwc->usb2_phy || mA < 100)
 		return 0;
 
 	if (vbus_work_item) {
