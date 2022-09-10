@@ -27,6 +27,7 @@ obj-$(CONFIG_PINCTRL_CHORA) += pinctrl-chora.o
 obj-$(CONFIG_PINCTRL_YUPIK) += pinctrl-yupik.o
 
 obj-$(CONFIG_PINCTRL_LAHAINA) += pinctrl-lahaina.o
+obj-$(CONFIG_PINCTRL_SHIMA) += pinctrl-shima.o
 
 obj-$(CONFIG_PINCTRL_KHAJE) += pinctrl-khaje.o
 

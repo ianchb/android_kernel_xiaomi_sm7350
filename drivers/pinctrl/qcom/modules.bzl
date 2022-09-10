@@ -225,6 +225,21 @@ def register_modules(registry):
     )
 
     registry.register(
+        name = "drivers/pinctrl/qcom/pinctrl-shima",
+        out = "pinctrl-shima.ko",
+        config = "CONFIG_PINCTRL_SHIMA",
+        srcs = [
+            # do not sort
+            "drivers/pinctrl/qcom/pinctrl-msm.h",
+            "drivers/pinctrl/qcom/pinctrl-shima.c",
+        ],
+        deps = [
+            # do not sort
+            "drivers/pinctrl/qcom/pinctrl-msm",
+        ],
+    )
+
+    registry.register(
         name = "drivers/pinctrl/qcom/pinctrl-khaje",
         out = "pinctrl-khaje.ko",
         config = "CONFIG_PINCTRL_KHAJE",

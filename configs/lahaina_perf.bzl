@@ -148,6 +148,7 @@ lahaina_perf_config = {
     "CONFIG_PHY_QCOM_UFS_V4_LAHAINA": "m",
     "CONFIG_PHY_QCOM_UFS_V4_YUPIK": "m",
     "CONFIG_PINCTRL_LAHAINA": "m",
+    "CONFIG_PINCTRL_SHIMA": "m",
     "CONFIG_PINCTRL_MSM": "m",
     "CONFIG_PINCTRL_QCOM_SPMI_PMIC": "m",
     "CONFIG_PINCTRL_YUPIK": "m",

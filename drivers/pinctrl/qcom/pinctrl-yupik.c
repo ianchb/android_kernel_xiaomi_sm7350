@@ -1890,7 +1890,7 @@ static const struct msm_pingroup yupik_groups[] = {
 };
 
 static const int yupik_reserved_gpios[] = {
-	32, 33, 48, 49, 50, 51, -1
+	32, 33, 48, 49, 50, 51, 56, 57, 58, 59, -1
 };
 static struct pinctrl_qup yupik_qup_regs[] = {
 	QUP_I3C(0, QUP_I3C_0_MODE_OFFSET),
@@ -1928,7 +1928,7 @@ static const struct msm_pinctrl_soc_data yupik_tlmm = {
 	.nfunctions = ARRAY_SIZE(yupik_functions),
 	.groups = yupik_groups,
 	.ngroups = ARRAY_SIZE(yupik_groups),
-	.reserved_gpios = NULL,
+	.reserved_gpios = yupik_reserved_gpios,
 	.ngpios = 176,
 	.qup_regs = yupik_qup_regs,
 	.nqup_regs = ARRAY_SIZE(yupik_qup_regs),
@@ -1942,13 +1942,25 @@ static const struct msm_pinctrl_soc_data yupik_tlmm = {
  */
 static const unsigned int config_mpm_wake_disable_gpios[] = { 127 };
 
+static const unsigned int redwood_wake_disable_gpios[] = {
+	20, 21, 23, 35, 43, 44, 68, 77, 78, 82, 83, 101, 140,
+};
+
 static void yupik_tlmm_config_mpm_wake_disable_gpios(void)
 {
 	unsigned int i;
-	unsigned int n_gpios = ARRAY_SIZE(config_mpm_wake_disable_gpios);
+	u32 board_id;
 
-	for (i = 0; i < n_gpios; i++)
+	for (i = 0; i < ARRAY_SIZE(config_mpm_wake_disable_gpios); i++)
 		msm_gpio_mpm_wake_set(config_mpm_wake_disable_gpios[i], false);
+
+	/* Redwood's unused wake sources can leave its interrupt stuck. */
+	if (of_property_read_u32(of_root, "xiaomi,board-id", &board_id) ||
+	    board_id != 14)
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(redwood_wake_disable_gpios); i++)
+		msm_gpio_mpm_wake_set(redwood_wake_disable_gpios[i], false);
 }
 
 static int yupik_tlmm_probe(struct platform_device *pdev)

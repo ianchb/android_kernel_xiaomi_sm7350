@@ -1996,10 +1996,16 @@ static const unsigned int config_mpm_wake_disable_gpios[] = { 151, 202 };
 static void lahaina_tlmm_config_mpm_wake_disable_gpios(void)
 {
 	unsigned int i;
+	u32 board_id;
 	unsigned int n_gpios = ARRAY_SIZE(config_mpm_wake_disable_gpios);
 
 	for (i = 0; i < n_gpios; i++)
 		msm_gpio_mpm_wake_set(config_mpm_wake_disable_gpios[i], false);
+
+	/* GPIO200 stays wake-capable on Renoir (Xiaomi board ID 6). */
+	if (!of_property_read_u32(of_root, "xiaomi,board-id", &board_id) &&
+	    board_id != 6)
+		msm_gpio_mpm_wake_set(200, false);
 }
 
 static int lahaina_tlmm_no_wake_probe(struct platform_device *pdev)
