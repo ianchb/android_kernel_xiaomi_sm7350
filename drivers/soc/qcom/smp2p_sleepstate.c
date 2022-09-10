@@ -107,7 +107,7 @@ static irqreturn_t smp2p_sleepstate_handler(int irq, void *ctxt)
 		return IRQ_HANDLED;
 
 	if (priv->notify_ws)
-		__pm_wakeup_event(priv->notify_ws, 200);
+		__pm_wakeup_event(priv->notify_ws, 100);
 
 	return IRQ_HANDLED;
 }
