@@ -5,6 +5,7 @@
  */
 #define pr_fmt(fmt)	"BATTERY_CHG: %s: " fmt, __func__
 
+#include <drm/mi_disp_notifier.h>
 #include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/device.h>
@@ -36,6 +37,7 @@ static const int battery_prop_map[BATT_PROP_MAX] = {
 	[BATT_CURR_NOW]		= POWER_SUPPLY_PROP_CURRENT_NOW,
 	[BATT_CHG_CTRL_LIM]	= POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT,
 	[BATT_CHG_CTRL_LIM_MAX]	= POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT_MAX,
+	[BATT_CONSTANT_CURRENT]	= POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
 	[BATT_TEMP]		= POWER_SUPPLY_PROP_TEMP,
 	[BATT_TECHNOLOGY]	= POWER_SUPPLY_PROP_TECHNOLOGY,
 	[BATT_CHG_COUNTER]	= POWER_SUPPLY_PROP_CHARGE_COUNTER,
@@ -82,13 +84,14 @@ static const unsigned int bcdev_usb_extcon_cable[] = {
 
 /* Standard usb_type definitions similar to power_supply_sysfs.c */
 static const char * const power_supply_usb_type_text[] = {
-	"Unknown", "SDP", "DCP", "CDP", "ACA", "C",
-	"PD", "PD_DRP", "PD_PPS", "BrickID"
+	"Unknown", "USB", "USB_DCP", "USB_CDP", "USB_ACA", "USB_C",
+	"USB_PD", "PD_DRP", "PD_PPS", "BrickID", "USB_HVDCP",
+	"USB_HVDCP3","USB_HVDCP3P5", "USB_FLOAT"
 };
 
 /* Custom usb_type definitions */
 static const char * const qc_power_supply_usb_type_text[] = {
-	"HVDCP", "HVDCP_3", "HVDCP_3P5"
+	"HVDCP", "HVDCP_3", "HVDCP_3P5","USB_FLOAT","HVDCP_3"
 };
 
 /* wireless_type definitions */
@@ -171,7 +174,6 @@ static int battery_chg_write(struct battery_chg_dev *bcdev, void *data,
 		if (!rc) {
 			pr_err("Error, timed out sending message\n");
 			mutex_unlock(&bcdev->rw_lock);
-			return -ETIMEDOUT;
 		}
 		rc = 0;
 
@@ -190,7 +192,7 @@ static int battery_chg_write(struct battery_chg_dev *bcdev, void *data,
 	}
 	mutex_unlock(&bcdev->rw_lock);
 
-	return rc;
+	return 0;
 }
 
 static int write_property_id(struct battery_chg_dev *bcdev,
@@ -370,6 +372,13 @@ EXPORT_SYMBOL(qti_battery_charger_get_prop);
 static bool validate_message(struct battery_chg_dev *bcdev,
 			struct battery_charger_resp_msg *resp_msg, size_t len)
 {
+	struct xm_verify_digest_resp_msg *verify_digest_resp_msg = (struct xm_verify_digest_resp_msg *)resp_msg;
+	struct xm_ss_auth_resp_msg *ss_auth_resp_msg = (struct xm_ss_auth_resp_msg *)resp_msg;
+
+	if (len == sizeof(*verify_digest_resp_msg) || len == sizeof(*ss_auth_resp_msg)) {
+		return true;
+	}
+
 	if (len != sizeof(*resp_msg)) {
 		pr_err("Incorrect response length %zu for opcode %#x\n", len,
 			resp_msg->hdr.opcode);
@@ -412,6 +421,9 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 {
 	struct battery_charger_resp_msg *resp_msg = data;
 	struct battery_model_resp_msg *model_resp_msg = data;
+	struct xm_verify_digest_resp_msg *verify_digest_resp_msg = data;
+	struct xm_ss_auth_resp_msg *ss_auth_resp_msg = data;
+	struct wls_fw_resp_msg *wls_fw_ver_resp_msg = data;
 	struct wireless_fw_check_resp *fw_check_msg;
 	struct wireless_fw_push_buf_resp *fw_resp_msg;
 	struct wireless_fw_update_status *fw_update_msg;
@@ -463,6 +475,24 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 		if (validate_message(bcdev, resp_msg, len) &&
 		    resp_msg->property_id < pst->prop_count) {
 			pst->prop[resp_msg->property_id] = resp_msg->value;
+			if (resp_msg->property_id == USB_ADAP_TYPE) {
+				switch (resp_msg->value) {
+					case ADAP_TYPE_DCP:
+						usb_psy_desc.type = POWER_SUPPLY_TYPE_USB_DCP;
+						break;
+					case ADAP_TYPE_CDP:
+						usb_psy_desc.type = POWER_SUPPLY_TYPE_USB_CDP;
+						break;
+					case ADAP_TYPE_PD:
+						usb_psy_desc.type = POWER_SUPPLY_TYPE_USB_PD;
+						break;
+					case ADAP_TYPE_SDP:
+						usb_psy_desc.type = POWER_SUPPLY_TYPE_USB;
+						break;
+					default:
+						break;
+				}
+			}
 			ack_set = true;
 		}
 
@@ -751,6 +781,16 @@ static void battery_chg_check_status_work(struct work_struct *work)
 	kernel_power_off();
 }
 
+static void battery_chg_fb_notifier_work(struct work_struct *work)
+{
+	struct battery_chg_dev *bcdev = container_of(work,
+					struct battery_chg_dev, fb_notifier_work);
+	int rc;
+
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
+			XM_PROP_FB_BLANK_STATE, bcdev->blank_state);
+}
+
 static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 				size_t len)
 {
@@ -797,6 +837,9 @@ static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 	case BC_WLS_STATUS_GET:
 		pst = &bcdev->psy_list[PSY_TYPE_WLS];
 		break;
+	case BC_XM_STATUS_GET:
+		schedule_delayed_work(&bcdev->xm_prop_change_work, 0);
+		break;
 	default:
 		break;
 	}
@@ -811,7 +854,8 @@ static void handle_notification(struct battery_chg_dev *bcdev, void *data,
 		 * unplugged).
 		 */
 		power_supply_changed(pst->psy);
-		pm_wakeup_dev_event(bcdev->dev, 50, true);
+		if (!bcdev->reverse_chg_flag)
+			pm_wakeup_dev_event(bcdev->dev, 50, true);
 	}
 }
 
@@ -909,7 +953,7 @@ static const char *get_usb_type_name(u32 usb_type)
 	u32 i;
 
 	if (usb_type >= QTI_POWER_SUPPLY_USB_TYPE_HVDCP &&
-	    usb_type <= QTI_POWER_SUPPLY_USB_TYPE_HVDCP_3P5) {
+	    usb_type <= QTI_POWER_SUPPLY_USB_TYPE_HVDCP_3_CLASSB) {
 		for (i = 0; i < ARRAY_SIZE(qc_power_supply_usb_type_text);
 		     i++) {
 			if (i == (usb_type - QTI_POWER_SUPPLY_USB_TYPE_HVDCP))
@@ -977,6 +1021,135 @@ static int usb_psy_set_icl(struct battery_chg_dev *bcdev,
 		else
 			bcdev->usb_icl_ua[USB_1_PORT_ID] = temp;
 	}
+
+	return rc;
+}
+
+typedef enum {
+  POWER_SUPPLY_USB_REAL_TYPE_HVDCP2=0x80,
+  POWER_SUPPLY_USB_REAL_TYPE_HVDCP3=0x81,
+  POWER_SUPPLY_USB_REAL_TYPE_HVDCP3P5=0x82,
+  POWER_SUPPLY_USB_REAL_TYPE_USB_FLOAT=0x83,
+  POWER_SUPPLY_USB_REAL_TYPE_HVDCP3_CLASSB=0x84,
+} power_supply_usb_type;
+
+struct quick_charge {
+	int adap_type;
+	enum power_supply_quick_charge_type adap_cap;
+};
+
+struct quick_charge adapter_cap[11] = {
+	{ POWER_SUPPLY_USB_TYPE_SDP,        QUICK_CHARGE_NORMAL },
+	{ POWER_SUPPLY_USB_TYPE_DCP,    QUICK_CHARGE_NORMAL },
+	{ POWER_SUPPLY_USB_TYPE_CDP,    QUICK_CHARGE_NORMAL },
+	{ POWER_SUPPLY_USB_TYPE_ACA,    QUICK_CHARGE_NORMAL },
+	{ POWER_SUPPLY_USB_REAL_TYPE_USB_FLOAT,  QUICK_CHARGE_NORMAL },
+	{ POWER_SUPPLY_USB_TYPE_PD,       QUICK_CHARGE_FAST },
+	{ POWER_SUPPLY_USB_REAL_TYPE_HVDCP2,    QUICK_CHARGE_FAST },
+	{ POWER_SUPPLY_USB_REAL_TYPE_HVDCP3,  QUICK_CHARGE_FAST },
+	{ POWER_SUPPLY_USB_REAL_TYPE_HVDCP3_CLASSB,  QUICK_CHARGE_FLASH },
+	{ POWER_SUPPLY_USB_REAL_TYPE_HVDCP3P5,  QUICK_CHARGE_FLASH },
+	{0, 0},
+};
+
+#define ADAPTER_NONE              0x0
+#define ADAPTER_XIAOMI_QC3_20W    0x9
+#define ADAPTER_XIAOMI_PD_20W     0xa
+#define ADAPTER_XIAOMI_CAR_20W    0xb
+#define ADAPTER_XIAOMI_PD_30W     0xc
+#define ADAPTER_VOICE_BOX_30W     0xd
+#define ADAPTER_XIAOMI_PD_50W     0xe
+#define ADAPTER_XIAOMI_PD_60W     0xf
+#define ADAPTER_XIAOMI_PD_100W    0x10
+static u8 get_quick_charge_type(struct battery_chg_dev *bcdev)
+{
+	int i = 0,verify_digiest = 0;
+	u8 rc;
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
+	enum power_supply_usb_type		real_charger_type = 0;
+	int		batt_health;
+	u32 apdo_max;
+#if defined(CONFIG_MI_WIRELESS)
+	u32 tx_adapter = 0;
+#endif
+	rc = read_property_id(bcdev, pst, BATT_HEALTH);
+	if (rc < 0)
+		return rc;
+	batt_health = pst->prop[BATT_HEALTH];
+
+	pst = &bcdev->psy_list[PSY_TYPE_USB];
+	rc = read_property_id(bcdev, pst, USB_REAL_TYPE);
+	if (rc < 0)
+		return rc;
+	real_charger_type = pst->prop[USB_REAL_TYPE];
+	pst = &bcdev->psy_list[PSY_TYPE_XM];
+	rc = read_property_id(bcdev, pst, XM_PROP_PD_VERIFED);
+	verify_digiest = pst->prop[XM_PROP_PD_VERIFED];
+
+	rc = read_property_id(bcdev, pst, XM_PROP_APDO_MAX);
+	apdo_max =  pst->prop[XM_PROP_APDO_MAX];
+
+#if defined(CONFIG_MI_WIRELESS)
+	rc = read_property_id(bcdev, pst, XM_PROP_TX_ADAPTER);
+	tx_adapter = pst->prop[XM_PROP_TX_ADAPTER];
+#endif
+
+	if ((batt_health == POWER_SUPPLY_HEALTH_COLD) ||(batt_health == POWER_SUPPLY_HEALTH_WARM)
+	      || (batt_health == POWER_SUPPLY_HEALTH_OVERHEAT) || (batt_health == POWER_SUPPLY_HEALTH_OVERVOLTAGE))
+		return QUICK_CHARGE_NORMAL;
+
+	if (real_charger_type == POWER_SUPPLY_USB_TYPE_PD_PPS && verify_digiest == 1) {
+		if (apdo_max >= 50)
+			return QUICK_CHARGE_SUPER;
+		else
+			return QUICK_CHARGE_TURBE;
+	}
+	else if(real_charger_type == POWER_SUPPLY_USB_TYPE_PD_PPS)
+		return QUICK_CHARGE_FAST;
+
+#if defined(CONFIG_MI_WIRELESS)
+	switch(tx_adapter)
+	{
+		case ADAPTER_NONE:
+			break;
+		case ADAPTER_XIAOMI_QC3_20W:
+		case ADAPTER_XIAOMI_PD_20W:
+		case ADAPTER_XIAOMI_CAR_20W:
+		case ADAPTER_XIAOMI_PD_30W:
+		case ADAPTER_VOICE_BOX_30W:
+			return QUICK_CHARGE_TURBE;
+		case ADAPTER_XIAOMI_PD_50W:
+		case ADAPTER_XIAOMI_PD_60W:
+		case ADAPTER_XIAOMI_PD_100W:
+			return QUICK_CHARGE_SUPER;
+		default:
+			return QUICK_CHARGE_NORMAL;
+	}
+#endif
+
+	while (adapter_cap[i].adap_type != 0) {
+		if (real_charger_type == adapter_cap[i].adap_type) {
+			return adapter_cap[i].adap_cap;
+		}
+		i++;
+	}
+
+	return QUICK_CHARGE_NORMAL;
+}
+
+static int battery_psy_set_fcc(struct battery_chg_dev *bcdev, u32 prop_id, int val)
+{
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
+	u32 temp;
+	int rc;
+
+	temp = val;
+	if (val < 0)
+		temp = UINT_MAX;
+
+	rc = write_property_id(bcdev, pst, prop_id, temp);
+	if (!rc)
+		pr_debug("Set FCC to %u\n", temp);
 
 	return rc;
 }
@@ -1248,7 +1421,11 @@ static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 					int val)
 {
 	int rc;
-	u32 fcc_ua, prev_fcc_ua;
+	//u32 fcc_ua, prev_fcc_ua;
+
+	if(val == bcdev->curr_thermal_level)
+	      return 0;
+	pr_err("set thermal-level: %d num_thermal_levels: %d \n", val, bcdev->num_thermal_levels);
 
 	if (!bcdev->num_thermal_levels)
 		return 0;
@@ -1258,7 +1435,7 @@ static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 		return -EINVAL;
 	}
 
-	if (val < 0 || val > bcdev->num_thermal_levels)
+	if (val < 0 || val >= bcdev->num_thermal_levels)
 		return -EINVAL;
 
 	if (bcdev->thermal_fcc_step == 0)
@@ -1275,6 +1452,7 @@ static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 		bcdev->curr_thermal_level = val;
 	else
 		bcdev->thermal_fcc_ua = prev_fcc_ua;
+#endif
 
 	return rc;
 }
@@ -1340,6 +1518,12 @@ static int battery_psy_set_prop(struct power_supply *psy,
 		const union power_supply_propval *pval)
 {
 	struct battery_chg_dev *bcdev = power_supply_get_drvdata(psy);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
+	int prop_id, rc = 0;
+
+	prop_id = get_property_id(pst, prop);
+	if (prop_id < 0)
+		return prop_id;
 
 	switch (prop) {
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD:
@@ -1400,6 +1584,9 @@ static const enum power_supply_property battery_props[] = {
 
 static const struct power_supply_desc batt_psy_desc = {
 	.name			= "battery",
+#if defined(CONFIG_BQ_FUEL_GAUGE)
+	.no_thermal		= true,
+#endif
 	.type			= POWER_SUPPLY_TYPE_BATTERY,
 	.properties		= battery_props,
 	.num_properties		= ARRAY_SIZE(battery_props),
@@ -1460,6 +1647,11 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 		usb_psy_desc[USB_1_PORT_ID].properties = uusb_props;
 		usb_psy_desc[USB_1_PORT_ID].num_properties = ARRAY_SIZE(uusb_props);
 	}
+	psy = bcdev->psy_list[PSY_TYPE_BATTERY].psy;
+#if defined(CONFIG_BQ_FUEL_GAUGE)
+	psy->tzd = thermal_zone_device_register(psy->desc->name,
+					0, 0, psy, &psy_tzd_ops, NULL, 0, 0);
+#endif
 
 	bcdev->psy_list[PSY_TYPE_USB].psy =
 		devm_power_supply_register(bcdev->dev, &usb_psy_desc[USB_1_PORT_ID], &psy_cfg);
@@ -2360,8 +2552,8 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 {
 	struct device_node *node = bcdev->dev->of_node;
 	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
-	int i, rc, len;
-	u32 prev, val;
+	int rc, len;
+	//u32 prev,i, val;
 
 	bcdev->wls_not_supported = of_property_read_bool(node,
 			"qcom,wireless-charging-not-supported");
@@ -2374,6 +2566,7 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 
 	bcdev->ship_mode_immediate = of_property_read_bool(node, "qcom,ship-mode-immediate");
 
+#if 0
 	rc = read_property_id(bcdev, pst, BATT_CHG_CTRL_LIM_MAX);
 	if (rc < 0) {
 		pr_err("Failed to read prop BATT_CHG_CTRL_LIM_MAX, rc=%d\n",
@@ -2447,8 +2640,11 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 		}
 	}
 
-	bcdev->num_thermal_levels = len;
+	bcdev->num_thermal_levels = MAX_THERMAL_LEVEL;
 	bcdev->thermal_fcc_ua = pst->prop[BATT_CHG_CTRL_LIM_MAX];
+
+	bcdev->support_wireless_charge = of_property_read_bool(node, "mi,support-wireless");
+	bcdev->support_2s_charging  = of_property_read_bool(node, "mi,support-2s-charging");
 
 	return 0;
 }
@@ -2683,6 +2879,9 @@ static int battery_chg_probe(struct platform_device *pdev)
 	struct psy_state *pst;
 	int rc, i;
 
+	dev_err(dev, "battery_chg_probe start\n");
+	msleep(50);
+
 	bcdev = devm_kzalloc(&pdev->dev, sizeof(*bcdev), GFP_KERNEL);
 	if (!bcdev)
 		return -ENOMEM;
@@ -2737,6 +2936,17 @@ static int battery_chg_probe(struct platform_device *pdev)
 		devm_kzalloc(&pdev->dev, MAX_STR_LEN, GFP_KERNEL);
 	if (!bcdev->psy_list[PSY_TYPE_BATTERY].model)
 		return -ENOMEM;
+	bcdev->digest=
+		devm_kzalloc(&pdev->dev, BATTERY_DIGEST_LEN, GFP_KERNEL);
+	if (!bcdev->digest)
+		return -ENOMEM;
+	bcdev->ss_auth_data=
+		devm_kzalloc(&pdev->dev, BATTERY_SS_AUTH_DATA_LEN * sizeof(u32), GFP_KERNEL);
+	if (!bcdev->ss_auth_data)
+		return -ENOMEM;
+
+	bcdev->psy_list[PSY_TYPE_WLS].version =
+		devm_kzalloc(&pdev->dev, MAX_STR_LEN, GFP_KERNEL);
 
 	if (bcdev->config->batt_psy_desc == &x1e80100_batt_psy_desc) {
 		bcdev->psy_list[PSY_TYPE_BATTERY].manufacturer =
@@ -2787,6 +2997,22 @@ static int battery_chg_probe(struct platform_device *pdev)
 	bcdev->reboot_notifier.notifier_call = battery_chg_reboot_notify;
 	bcdev->reboot_notifier.priority = 255;
 	register_reboot_notifier(&bcdev->reboot_notifier);
+
+	/* register shutdown notifier to do something before shutdown */
+	bcdev->shutdown_notifier.notifier_call = battery_chg_shutdown;
+	bcdev->shutdown_notifier.priority = 255;
+	register_reboot_notifier(&bcdev->shutdown_notifier);
+
+	bcdev->fb_notifier.notifier_call = fb_notifier_callback;
+#if !defined(CONFIG_RENOIR_FOR_BUILD)
+	rc = mi_disp_register_client(&bcdev->fb_notifier);
+#else
+	rc = 0;
+#endif
+	if (rc < 0) {
+		dev_err(dev, "Failed to register disp notifier rc=%d\n", rc);
+		goto error;
+	}
 
 	rc = battery_chg_parse_dt(bcdev);
 	if (rc < 0) {
@@ -2917,6 +3143,13 @@ static void battery_chg_remove(struct platform_device *pdev)
 	if (bcdev->typec_class)
 		qti_typec_class_deinit(bcdev->typec_class);
 }
+static int chg_suspend(struct device *dev)
+{
+	//struct battery_chg_dev *bcdev = dev_get_drvdata(dev);
+
+	pr_err("chg suspend\n");
+	return 0;
+}
 
 static struct battery_charger_config default_config = {
 	.opcode = BC_SHUTDOWN_NOTIFY,
@@ -2941,10 +3174,16 @@ static const struct of_device_id battery_chg_match_table[] = {
 	{}
 };
 
+static const struct dev_pm_ops chg_pm_ops = {
+	.resume	= chg_resume,
+	.suspend	= chg_suspend,
+};
+
 static struct platform_driver battery_chg_driver = {
 	.driver = {
 		.name = "qti_battery_charger",
 		.of_match_table = battery_chg_match_table,
+		.pm     = &chg_pm_ops,
 	},
 	.probe = battery_chg_probe,
 	.remove = battery_chg_remove,
