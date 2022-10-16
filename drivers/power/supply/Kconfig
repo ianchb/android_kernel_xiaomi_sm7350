@@ -56,12 +56,6 @@ config AI_RSOC_M20
 	help
 	  Say Y here to enable create node to get average current and RSOC
 
-config RENOIR_FOR_BUILD
-	bool "renoir build debug"
-	depends on QTI_BATTERY_CHARGER
-	help
-	  Say Y here to enable renoir build debug
-
 config REDWOOD_FOR_BUILD
         bool "redwood build debug"
         depends on QTI_BATTERY_CHARGER

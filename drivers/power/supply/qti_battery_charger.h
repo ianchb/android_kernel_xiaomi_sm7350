@@ -544,6 +544,7 @@ struct psy_state {
 struct battery_charger_config {
 	u32			opcode;
 	const struct power_supply_desc	*batt_psy_desc;
+	bool			firmware_thermal_levels;
 };
 
 struct battery_chg_dev {

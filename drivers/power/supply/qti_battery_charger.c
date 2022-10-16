@@ -1379,7 +1379,7 @@ static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 	if (val < 0 || val >= bcdev->num_thermal_levels)
 		return -EINVAL;
 
-	if (IS_ENABLED(CONFIG_RENOIR_FOR_BUILD)) {
+	if (bcdev->config->firmware_thermal_levels) {
 		rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_BATTERY],
 				       BATT_CHG_CTRL_LIM, val);
 		if (!rc)
@@ -2576,7 +2576,7 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 		return rc;
 	}
 
-	if (IS_ENABLED(CONFIG_RENOIR_FOR_BUILD)) {
+	if (bcdev->config->firmware_thermal_levels) {
 		bcdev->num_thermal_levels = MAX_THERMAL_LEVEL;
 		bcdev->thermal_fcc_ua = pst->prop[BATT_CHG_CTRL_LIM_MAX];
 		return 0;
@@ -2720,6 +2720,10 @@ static int battery_chg_register_panel_notifier(struct battery_chg_dev *bcdev)
 	void *cookie = NULL;
 	int i, count, rc;
 
+	/* The 5.4 Renoir charger does not register a display notifier. */
+	if (bcdev->config->firmware_thermal_levels)
+		return 0;
+
 	count = of_count_phandle_with_args(np, "qcom,display-panels", NULL);
 	if (count <= 0)
 		return 0;
@@ -2768,6 +2772,8 @@ battery_chg_get_max_charge_cntl_limit(struct thermal_cooling_device *tcd,
 	struct battery_chg_dev *bcdev = tcd->devdata;
 
 	*state = bcdev->num_thermal_levels;
+	if (bcdev->config->firmware_thermal_levels)
+		--*state;
 
 	return 0;
 }
@@ -3096,6 +3102,12 @@ static struct battery_charger_config default_config = {
 	.batt_psy_desc = &batt_psy_desc,
 };
 
+static const struct battery_charger_config renoir_config = {
+	.opcode = BC_SHUTDOWN_NOTIFY,
+	.batt_psy_desc = &batt_psy_desc,
+	.firmware_thermal_levels = true,
+};
+
 static struct battery_charger_config canoe_config = {
 	.opcode = BC_SHUTDOWN_NOTIFY_V2,
 	.batt_psy_desc = &batt_psy_desc,
@@ -3107,6 +3119,7 @@ static struct battery_charger_config x1e80100_config = {
 };
 
 static const struct of_device_id battery_chg_match_table[] = {
+	{ .compatible = "xiaomi,renoir-battery-charger", .data = &renoir_config },
 	{ .compatible = "qcom,battery-charger", .data = (void *)&default_config},
 	{ .compatible = "qcom,pmw6100-battery-charger", .data = (void *)&default_config},
 	{ .compatible = "qcom,canoe-battery-charger", .data = (void *)&canoe_config},
