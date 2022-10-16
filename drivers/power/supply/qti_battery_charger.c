@@ -5,7 +5,7 @@
  */
 #define pr_fmt(fmt)	"BATTERY_CHG: %s: " fmt, __func__
 
-#include <drm/mi_disp_notifier.h>
+#include <drm/drm_panel.h>
 #include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/device.h>
@@ -83,7 +83,7 @@ static const unsigned int bcdev_usb_extcon_cable[] = {
 };
 
 /* Standard usb_type definitions similar to power_supply_sysfs.c */
-static const char * const power_supply_usb_type_text[] = {
+const char * const power_supply_usb_type_text[] = {
 	"Unknown", "USB", "USB_DCP", "USB_CDP", "USB_ACA", "USB_C",
 	"USB_PD", "PD_DRP", "PD_PPS", "BrickID", "USB_HVDCP",
 	"USB_HVDCP3","USB_HVDCP3P5", "USB_FLOAT"
@@ -142,7 +142,7 @@ static int battery_chg_fw_write(struct battery_chg_dev *bcdev, void *data,
 	return rc;
 }
 
-static int battery_chg_write(struct battery_chg_dev *bcdev, void *data,
+static int battery_chg_write_timeout(struct battery_chg_dev *bcdev, void *data,
 				int len, u32 wait_time)
 {
 	int rc;
@@ -174,6 +174,7 @@ static int battery_chg_write(struct battery_chg_dev *bcdev, void *data,
 		if (!rc) {
 			pr_err("Error, timed out sending message\n");
 			mutex_unlock(&bcdev->rw_lock);
+			return -ETIMEDOUT;
 		}
 		rc = 0;
 
@@ -192,10 +193,15 @@ static int battery_chg_write(struct battery_chg_dev *bcdev, void *data,
 	}
 	mutex_unlock(&bcdev->rw_lock);
 
-	return 0;
+	return rc;
 }
 
-static int write_property_id(struct battery_chg_dev *bcdev,
+int battery_chg_write(struct battery_chg_dev *bcdev, void *data, int len)
+{
+	return battery_chg_write_timeout(bcdev, data, len, BC_WAIT_TIME_MS);
+}
+
+int write_property_id(struct battery_chg_dev *bcdev,
 			struct psy_state *pst, u32 prop_id, u32 val)
 {
 	struct battery_charger_req_msg req_msg = { { 0 } };
@@ -211,10 +217,10 @@ static int write_property_id(struct battery_chg_dev *bcdev,
 		pr_debug("psy: %s prop_id: %u val: %u\n", pst->psy->desc->name,
 			req_msg.property_id, val);
 
-	return battery_chg_write(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
+	return battery_chg_write_timeout(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
 }
 
-static int read_property_id(struct battery_chg_dev *bcdev,
+int read_property_id(struct battery_chg_dev *bcdev,
 			struct psy_state *pst, u32 prop_id)
 {
 	struct battery_charger_req_msg req_msg = { { 0 } };
@@ -230,7 +236,7 @@ static int read_property_id(struct battery_chg_dev *bcdev,
 		pr_debug("psy: %s prop_id: %u\n", pst->psy->desc->name,
 			req_msg.property_id);
 
-	return battery_chg_write(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
+	return battery_chg_write_timeout(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
 }
 
 static int read_battery_information(struct battery_chg_dev *bcdev)
@@ -242,7 +248,7 @@ static int read_battery_information(struct battery_chg_dev *bcdev)
 	req_msg.hdr.opcode = BC_BATTERY_INFORMATION_GET;
 	req_msg.battery_id = 0;
 
-	return battery_chg_write(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
+	return battery_chg_write_timeout(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
 }
 
 static int get_property_id(struct psy_state *pst,
@@ -272,7 +278,7 @@ static void battery_chg_notify_disable(struct battery_chg_dev *bcdev)
 		req_msg.hdr.type = MSG_TYPE_NOTIFY;
 		req_msg.hdr.opcode = BC_DISABLE_NOTIFY_REQ;
 
-		rc = battery_chg_write(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
+		rc = battery_chg_write_timeout(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
 		if (rc < 0)
 			pr_err("Failed to disable notification rc=%d\n", rc);
 		else
@@ -291,7 +297,7 @@ static void battery_chg_notify_enable(struct battery_chg_dev *bcdev)
 		req_msg.hdr.type = MSG_TYPE_NOTIFY;
 		req_msg.hdr.opcode = BC_SET_NOTIFY_REQ;
 
-		rc = battery_chg_write(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
+		rc = battery_chg_write_timeout(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
 		if (rc < 0)
 			pr_err("Failed to enable notification rc=%d\n", rc);
 		else
@@ -478,16 +484,16 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 			if (resp_msg->property_id == USB_ADAP_TYPE) {
 				switch (resp_msg->value) {
 					case ADAP_TYPE_DCP:
-						usb_psy_desc.type = POWER_SUPPLY_TYPE_USB_DCP;
+						usb_psy_desc[USB_2_PORT_ID].type = POWER_SUPPLY_TYPE_USB_DCP;
 						break;
 					case ADAP_TYPE_CDP:
-						usb_psy_desc.type = POWER_SUPPLY_TYPE_USB_CDP;
+						usb_psy_desc[USB_2_PORT_ID].type = POWER_SUPPLY_TYPE_USB_CDP;
 						break;
 					case ADAP_TYPE_PD:
-						usb_psy_desc.type = POWER_SUPPLY_TYPE_USB_PD;
+						usb_psy_desc[USB_2_PORT_ID].type = POWER_SUPPLY_TYPE_USB_PD;
 						break;
 					case ADAP_TYPE_SDP:
-						usb_psy_desc.type = POWER_SUPPLY_TYPE_USB;
+						usb_psy_desc[USB_2_PORT_ID].type = POWER_SUPPLY_TYPE_USB;
 						break;
 					default:
 						break;
@@ -499,12 +505,34 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 		break;
 	case BC_WLS_STATUS_GET:
 		pst = &bcdev->psy_list[PSY_TYPE_WLS];
+		if (pst->version && len == sizeof(*wls_fw_ver_resp_msg)) {
+			memcpy(pst->version, wls_fw_ver_resp_msg->version, MAX_STR_LEN);
+			pst->version[MAX_STR_LEN - 1] = '\0';
+			ack_set = true;
+			break;
+		}
 		if (validate_message(bcdev, resp_msg, len) &&
 		    resp_msg->property_id < pst->prop_count) {
 			pst->prop[resp_msg->property_id] = resp_msg->value;
 			ack_set = true;
 		}
 
+		break;
+	case BC_XM_STATUS_GET:
+		pst = &bcdev->psy_list[PSY_TYPE_XM];
+		if (len == sizeof(*verify_digest_resp_msg)) {
+			memcpy(bcdev->digest, verify_digest_resp_msg->digest,
+			       BATTERY_DIGEST_LEN);
+			ack_set = true;
+		} else if (len == sizeof(*ss_auth_resp_msg)) {
+			memcpy(bcdev->ss_auth_data, ss_auth_resp_msg->data,
+			       sizeof(ss_auth_resp_msg->data));
+			ack_set = true;
+		} else if (validate_message(bcdev, resp_msg, len) &&
+			   resp_msg->property_id < pst->prop_count) {
+			pst->prop[resp_msg->property_id] = resp_msg->value;
+			ack_set = true;
+		}
 		break;
 	case BC_USB_STATUS_SET(USB_2_PORT_ID):
 		if (bcdev->num_usb_ports < 2) {
@@ -516,6 +544,7 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 	case BC_BATTERY_STATUS_SET:
 	case BC_USB_STATUS_SET(USB_1_PORT_ID):
 	case BC_WLS_STATUS_SET:
+	case BC_XM_STATUS_SET:
 		if (validate_message(bcdev, data, len))
 			ack_set = true;
 
@@ -785,10 +814,9 @@ static void battery_chg_fb_notifier_work(struct work_struct *work)
 {
 	struct battery_chg_dev *bcdev = container_of(work,
 					struct battery_chg_dev, fb_notifier_work);
-	int rc;
 
-	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
-			XM_PROP_FB_BLANK_STATE, bcdev->blank_state);
+	write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
+			  XM_PROP_FB_BLANK_STATE, READ_ONCE(bcdev->blank_state));
 }
 
 static void handle_notification(struct battery_chg_dev *bcdev, void *data,
@@ -1154,7 +1182,7 @@ static int battery_psy_set_fcc(struct battery_chg_dev *bcdev, u32 prop_id, int v
 	return rc;
 }
 
-static int usb_psy_get_prop(struct power_supply *psy,
+int usb_psy_get_prop(struct power_supply *psy,
 		enum power_supply_property prop,
 		union power_supply_propval *pval)
 {
@@ -1314,7 +1342,7 @@ static int battery_psy_set_charge_threshold(struct battery_chg_dev *bcdev,
 	msg.target_soc = target_soc;
 	msg.delta_soc = delta_soc;
 
-	rc = battery_chg_write(bcdev, &msg, sizeof(msg), BC_WAIT_TIME_MS);
+	rc = battery_chg_write_timeout(bcdev, &msg, sizeof(msg), BC_WAIT_TIME_MS);
 	if (rc < 0)
 		pr_err("Failed to set charge_control thresholds, rc=%d\n", rc);
 	else
@@ -1834,7 +1862,7 @@ static int wireless_fw_check_for_update(struct battery_chg_dev *bcdev,
 	req_msg.fw_size = size;
 	req_msg.fw_crc = bcdev->wls_fw_crc;
 
-	return battery_chg_write(bcdev, &req_msg, sizeof(req_msg), BC_FW_VER_WAIT_TIME_MS);
+	return battery_chg_write_timeout(bcdev, &req_msg, sizeof(req_msg), BC_FW_VER_WAIT_TIME_MS);
 }
 
 #define IDT9415_FW_MAJOR_VER_OFFSET		0x84
@@ -2085,7 +2113,7 @@ static ssize_t wireless_fw_version_show(const struct class *c,
 	req_msg.hdr.type = MSG_TYPE_REQ_RESP;
 	req_msg.hdr.opcode = BC_WLS_FW_GET_VERSION;
 
-	rc = battery_chg_write(bcdev, &req_msg, sizeof(req_msg), BC_FW_VER_WAIT_TIME_MS);
+	rc = battery_chg_write_timeout(bcdev, &req_msg, sizeof(req_msg), BC_FW_VER_WAIT_TIME_MS);
 	if (rc < 0) {
 		pr_err("Failed to get FW version rc=%d\n", rc);
 		return rc;
@@ -2337,7 +2365,7 @@ static int battery_chg_ship_mode(struct battery_chg_dev *bcdev)
 	msg.hdr.opcode = BC_SHIP_MODE_REQ_SET;
 	msg.ship_mode_type = SHIP_MODE_PMIC;
 
-	rc = battery_chg_write(bcdev, &msg, sizeof(msg), BC_WAIT_TIME_MS);
+	rc = battery_chg_write_timeout(bcdev, &msg, sizeof(msg), BC_WAIT_TIME_MS);
 	if (rc < 0)
 		pr_emerg("Failed to write ship mode: %d\n", rc);
 
@@ -2441,7 +2469,18 @@ static struct attribute *battery_class_attrs[] = {
 	&class_attr_battery_parallel_cell_count.attr,
 	NULL,
 };
-ATTRIBUTE_GROUPS(battery_class);
+
+static const struct attribute_group battery_class_group = {
+	.attrs = battery_class_attrs,
+};
+
+extern const struct attribute_group xiaomi_battery_class_group;
+
+static const struct attribute_group *battery_class_groups[] = {
+	&battery_class_group,
+	&xiaomi_battery_class_group,
+	NULL,
+};
 
 static struct attribute *battery_class_pmw6100_attrs[] = {
 	&class_attr_soh.attr,
@@ -2651,7 +2690,7 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 		}
 	}
 
-	bcdev->num_thermal_levels = MAX_THERMAL_LEVEL;
+	bcdev->num_thermal_levels = len;
 	bcdev->thermal_fcc_ua = pst->prop[BATT_CHG_CTRL_LIM_MAX];
 
 	bcdev->support_wireless_charge = of_property_read_bool(node, "mi,support-wireless");
@@ -2672,7 +2711,7 @@ static int battery_chg_reboot_notify(struct notifier_block *nb, unsigned long co
 	msg_notify.hdr.type = MSG_TYPE_NOTIFY;
 	msg_notify.hdr.opcode = bcdev->config->opcode;
 
-	rc = battery_chg_write(bcdev, &msg_notify, sizeof(msg_notify), BC_WAIT_TIME_MS);
+	rc = battery_chg_write_timeout(bcdev, &msg_notify, sizeof(msg_notify), BC_WAIT_TIME_MS);
 	if (rc < 0)
 		pr_err("Failed to send shutdown notification rc=%d\n", rc);
 
@@ -2690,7 +2729,7 @@ static void panel_event_notifier_callback(enum panel_event_notifier_tag tag,
 {
 	struct battery_chg_dev *bcdev = data;
 
-	if (!notification) {
+	if (!notification || !READ_ONCE(bcdev->initialized)) {
 		pr_debug("Invalid panel notification\n");
 		return;
 	}
@@ -2699,9 +2738,15 @@ static void panel_event_notifier_callback(enum panel_event_notifier_tag tag,
 	switch (notification->notif_type) {
 	case DRM_PANEL_EVENT_BLANK:
 		battery_chg_notify_disable(bcdev);
+		fallthrough;
+	case DRM_PANEL_EVENT_BLANK_LP:
+		WRITE_ONCE(bcdev->blank_state, 1);
+		schedule_work(&bcdev->fb_notifier_work);
 		break;
 	case DRM_PANEL_EVENT_UNBLANK:
 		battery_chg_notify_enable(bcdev);
+		WRITE_ONCE(bcdev->blank_state, 0);
+		schedule_work(&bcdev->fb_notifier_work);
 		break;
 	default:
 		pr_debug("Ignore panel event: %d\n", notification->notif_type);
@@ -2823,7 +2868,7 @@ int nfc_regulator_en(struct bharger_regulator *vreg, bool enable)
 		req_msg.mode = OFF_MODE;
 	}
 
-	return battery_chg_write(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
+	return battery_chg_write_timeout(bcdev, &req_msg, sizeof(req_msg), BC_WAIT_TIME_MS);
 }
 #endif
 
@@ -2881,6 +2926,9 @@ static int register_extcon_conn_type(struct battery_chg_dev *bcdev)
 	return rc;
 }
 
+extern void generate_xm_charge_uvent(struct work_struct *work);
+extern void xm_charger_debug_info_print_work(struct work_struct *work);
+
 static int battery_chg_probe(struct platform_device *pdev)
 {
 	struct battery_chg_dev *bcdev;
@@ -2914,6 +2962,9 @@ static int battery_chg_probe(struct platform_device *pdev)
 	bcdev->psy_list[PSY_TYPE_WLS].prop_count = WLS_PROP_MAX;
 	bcdev->psy_list[PSY_TYPE_WLS].opcode_get = BC_WLS_STATUS_GET;
 	bcdev->psy_list[PSY_TYPE_WLS].opcode_set = BC_WLS_STATUS_SET;
+	bcdev->psy_list[PSY_TYPE_XM].prop_count = XM_PROP_MAX;
+	bcdev->psy_list[PSY_TYPE_XM].opcode_get = BC_XM_STATUS_GET;
+	bcdev->psy_list[PSY_TYPE_XM].opcode_set = BC_XM_STATUS_SET;
 	bcdev->usb_active[USB_1_PORT_ID] = true;
 
 	rc = of_property_read_u32(dev->of_node, "qcom,multiport-usb", &bcdev->num_usb_ports);
@@ -2974,6 +3025,10 @@ static int battery_chg_probe(struct platform_device *pdev)
 	INIT_WORK(&bcdev->subsys_up_work, battery_chg_subsys_up_work);
 	INIT_WORK(&bcdev->usb_type_work, battery_chg_update_usb_type_work);
 	INIT_WORK(&bcdev->battery_check_work, battery_chg_check_status_work);
+	INIT_WORK(&bcdev->fb_notifier_work, battery_chg_fb_notifier_work);
+	INIT_DELAYED_WORK(&bcdev->xm_prop_change_work, generate_xm_charge_uvent);
+	INIT_DELAYED_WORK(&bcdev->charger_debug_info_print_work,
+			  xm_charger_debug_info_print_work);
 	bcdev->dev = dev;
 
 	rc = battery_chg_register_panel_notifier(bcdev);
@@ -3008,22 +3063,6 @@ static int battery_chg_probe(struct platform_device *pdev)
 	bcdev->reboot_notifier.notifier_call = battery_chg_reboot_notify;
 	bcdev->reboot_notifier.priority = 255;
 	register_reboot_notifier(&bcdev->reboot_notifier);
-
-	/* register shutdown notifier to do something before shutdown */
-	bcdev->shutdown_notifier.notifier_call = battery_chg_shutdown;
-	bcdev->shutdown_notifier.priority = 255;
-	register_reboot_notifier(&bcdev->shutdown_notifier);
-
-	bcdev->fb_notifier.notifier_call = fb_notifier_callback;
-#if !defined(CONFIG_RENOIR_FOR_BUILD)
-	rc = mi_disp_register_client(&bcdev->fb_notifier);
-#else
-	rc = 0;
-#endif
-	if (rc < 0) {
-		dev_err(dev, "Failed to register disp notifier rc=%d\n", rc);
-		goto error;
-	}
 
 	rc = battery_chg_parse_dt(bcdev);
 	if (rc < 0) {
@@ -3112,6 +3151,17 @@ static int battery_chg_probe(struct platform_device *pdev)
 	if (rc < 0)
 		pr_debug("Failed to read charge_control_en, rc = %d\n", rc);
 
+	schedule_delayed_work(&bcdev->charger_debug_info_print_work, 5 * HZ);
+
+	bcdev->slave_fg_verify_flag = false;
+	bcdev->shutdown_delay_en = true;
+	bcdev->reverse_chg_flag = 0;
+	bcdev->hw_version_build = 0;
+
+#if defined(CONFIG_BQ_FUEL_GAUGE)
+	bcdev->hw_version_build = get_hw_id_value();
+#endif
+
 	return 0;
 error:
 	down_write(&bcdev->state_sem);
@@ -3122,6 +3172,9 @@ error:
 	cancel_work_sync(&bcdev->usb_type_work);
 	cancel_work_sync(&bcdev->subsys_up_work);
 	cancel_work_sync(&bcdev->battery_check_work);
+	cancel_work_sync(&bcdev->fb_notifier_work);
+	cancel_delayed_work_sync(&bcdev->xm_prop_change_work);
+	cancel_delayed_work_sync(&bcdev->charger_debug_info_print_work);
 	complete(&bcdev->ack);
 	unregister_reboot_notifier(&bcdev->reboot_notifier);
 	pmic_glink_unregister_client(bcdev->client);
@@ -3149,19 +3202,14 @@ static void battery_chg_remove(struct platform_device *pdev)
 	cancel_work_sync(&bcdev->subsys_up_work);
 	cancel_work_sync(&bcdev->usb_type_work);
 	cancel_work_sync(&bcdev->battery_check_work);
+	cancel_work_sync(&bcdev->fb_notifier_work);
+	cancel_delayed_work_sync(&bcdev->xm_prop_change_work);
+	cancel_delayed_work_sync(&bcdev->charger_debug_info_print_work);
 	unregister_reboot_notifier(&bcdev->reboot_notifier);
 	pmic_glink_unregister_client(bcdev->client);
 	if (bcdev->typec_class)
 		qti_typec_class_deinit(bcdev->typec_class);
 }
-static int chg_suspend(struct device *dev)
-{
-	//struct battery_chg_dev *bcdev = dev_get_drvdata(dev);
-
-	pr_err("chg suspend\n");
-	return 0;
-}
-
 static struct battery_charger_config default_config = {
 	.opcode = BC_SHUTDOWN_NOTIFY,
 	.batt_psy_desc = &batt_psy_desc,
@@ -3185,16 +3233,10 @@ static const struct of_device_id battery_chg_match_table[] = {
 	{}
 };
 
-static const struct dev_pm_ops chg_pm_ops = {
-	.resume	= chg_resume,
-	.suspend	= chg_suspend,
-};
-
 static struct platform_driver battery_chg_driver = {
 	.driver = {
 		.name = "qti_battery_charger",
 		.of_match_table = battery_chg_match_table,
-		.pm     = &chg_pm_ops,
 	},
 	.probe = battery_chg_probe,
 	.remove = battery_chg_remove,

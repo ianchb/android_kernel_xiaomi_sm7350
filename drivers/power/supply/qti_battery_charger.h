@@ -11,15 +11,13 @@
 #include <linux/power_supply.h>
 #include <linux/regulator/consumer.h>
 #include <linux/rwsem.h>
-#include <linux/soc/qcom/pmic_glink.h>
+#include <linux/soc/qcom/qti_pmic_glink.h>
 #include <linux/soc/qcom/panel_event_notifier.h>
 #ifdef CONFIG_QTI_CHARGER_NFC_VREG
 #include "qti_charger_boost_lib.h"
 #endif
 #include "qti_typec_class.h"
 
-#ifdef CONFIG_QTI_CHARGER_NFC_VREG
-#endif
 
 #define MSG_OWNER_BC			32778
 #define MSG_TYPE_REQ_RESP		1
@@ -75,7 +73,23 @@
 #define ADAP_TYPE_DCP		2
 #define ADAP_TYPE_PD		6
 
+#define USBPD_UVDM_SS_LEN		4
+#define USBPD_UVDM_VERIFIED_LEN		1
+
 #define MAX_THERMAL_LEVEL		16
+
+enum uvdm_state {
+	USBPD_UVDM_DISCONNECT,
+	USBPD_UVDM_CHARGER_VERSION,
+	USBPD_UVDM_CHARGER_VOLTAGE,
+	USBPD_UVDM_CHARGER_TEMP,
+	USBPD_UVDM_SESSION_SEED,
+	USBPD_UVDM_AUTHENTICATION,
+	USBPD_UVDM_VERIFIED,
+	USBPD_UVDM_REMOVE_COMPENSATION,
+	USBPD_UVDM_REVERSE_AUTHEN,
+	USBPD_UVDM_CONNECT,
+};
 
 enum usb_connector_type {
 	USB_CONNECTOR_TYPE_TYPEC,
@@ -396,6 +410,15 @@ struct xm_verify_digest_resp_msg {
 	bool			slave_fg;
 };
 
+struct xm_set_wls_bin_req_msg {
+	struct pmic_glink_hdr hdr;
+	u32 property_id;
+	u16 total_length;
+	u8 serial_number;
+	u8 fw_area;
+	u8 wls_fw_bin[MAX_STR_LEN];
+};  /* Message */
+
 struct wireless_fw_check_req {
 	struct pmic_glink_hdr	hdr;
 	u32			fw_version;
@@ -545,5 +568,15 @@ struct battery_chg_dev {
 #endif
 	u32				num_usb_ports;
 };
+
+
+extern const char * const power_supply_usb_type_text[];
+int battery_chg_write(struct battery_chg_dev *bcdev, void *data, int len);
+int write_property_id(struct battery_chg_dev *bcdev, struct psy_state *pst,
+		u32 prop_id, u32 val);
+int read_property_id(struct battery_chg_dev *bcdev, struct psy_state *pst,
+		u32 prop_id);
+int usb_psy_get_prop(struct power_supply *psy, enum power_supply_property prop,
+		union power_supply_propval *pval);
 
 #endif /* _QTI_BATTERY_CHARGER_H */
