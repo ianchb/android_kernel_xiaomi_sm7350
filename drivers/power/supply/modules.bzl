@@ -7,6 +7,7 @@ def register_modules(registry):
         name = "drivers/power/supply/qti_battery_charger",
         out = "qti_battery_charger.ko",
         config = "CONFIG_QTI_BATTERY_CHARGER",
+        copts = ["-DCONFIG_BQ2597X=1"],
         srcs = [
             # do not sort
             "drivers/power/supply/qti_battery_charger.c",
