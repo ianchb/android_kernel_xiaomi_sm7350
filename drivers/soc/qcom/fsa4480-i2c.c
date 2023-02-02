@@ -13,6 +13,7 @@
 #include <linux/mutex.h>
 #include <linux/usb/typec.h>
 #include <linux/soc/qcom/fsa4480-i2c.h>
+#include <linux/mmhardware_others.h>
 #include <linux/iio/consumer.h>
 #include <linux/qti-regmap-debugfs.h>
 
@@ -474,6 +475,9 @@ static int fsa4480_probe(struct i2c_client *i2c)
 		  fsa4480_usbc_analog_work_fn);
 
 	BLOCKING_INIT_NOTIFIER_HEAD(&fsa_priv->fsa4480_notifier);
+
+	if (IS_REACHABLE(CONFIG_MMHARDWARE_OTHER_DETECTION))
+		register_otherkobj_under_mmsysfs(MM_HW_AS, "audioswitch");
 
 	return 0;
 

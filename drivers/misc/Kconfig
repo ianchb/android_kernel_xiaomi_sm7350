@@ -103,3 +103,8 @@ config SLG4DC_SIGNAL_IC
 
 	  Say Y if you want to enable SLG4DC driver.
 endmenu
+
+config MMHARDWARE_OTHER_DETECTION
+	tristate "Xiaomi multimedia hardware identification"
+	help
+	  Support the Xiaomi multimedia hardware status sysfs interface.

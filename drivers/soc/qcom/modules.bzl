@@ -1607,6 +1607,7 @@ def register_modules(registry):
         ],
         deps = [
             # do not sort
+            "drivers/misc/mmhardware_others",
             "drivers/usb/typec/ucsi/ucsi_qti_glink",
             "drivers/base/regmap/qti-regmap-debugfs",
             "drivers/soc/qcom/qti_pmic_glink",

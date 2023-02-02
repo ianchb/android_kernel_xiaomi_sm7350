@@ -2,6 +2,13 @@ load(":drivers/misc/isl97900_led/modules.bzl", register_isl97900_led = "register
 load(":drivers/misc/lkdtm/modules.bzl", register_lkdtm = "register_modules")
 
 def register_modules(registry):
+    registry.register(
+        name = "drivers/misc/mmhardware_others",
+        out = "mmhardware_others.ko",
+        config = "CONFIG_MMHARDWARE_OTHER_DETECTION",
+        srcs = ["drivers/misc/mmhardware_others.c"],
+    )
+
     register_lkdtm(registry)
     register_isl97900_led(registry)
 
