@@ -85,6 +85,7 @@ obj-$(CONFIG_SM_CAMBISTMCLKCC_SUN) += cambistmclkcc-sun.o
 
 obj-$(CONFIG_SM_CAMCC_4450) += camcc-sm4450.o
 
+obj-$(CONFIG_SM_CAMCC_7350) += camcc-shima.o
 obj-$(CONFIG_SM_CAMCC_8350) += camcc-sm8350.o
 
 obj-$(CONFIG_SM_CAMCC_ALOR) += camcc-alor.o
@@ -117,6 +118,7 @@ obj-$(CONFIG_SM_DISPCC_4450) += dispcc-sm4450.o
 
 obj-$(CONFIG_SM_DISPCC_6115) += dispcc-sm6115.o
 
+obj-$(CONFIG_SM_DISPCC_7350) += dispcc-shima.o
 obj-$(CONFIG_SM_DISPCC_8350) += dispcc-sm8350.o
 
 obj-$(CONFIG_SM_DISPCC_CANOE) += dispcc-canoe.o
@@ -137,6 +139,7 @@ obj-$(CONFIG_SM_GCC_4450) += gcc-sm4450.o
 
 obj-$(CONFIG_SM_GCC_6115) += gcc-sm6115.o
 
+obj-$(CONFIG_SM_GCC_7350) += gcc-shima.o
 obj-$(CONFIG_SM_GCC_8350) += gcc-sm8350.o
 
 obj-$(CONFIG_SM_GCC_ALOR) += gcc-alor.o
@@ -155,6 +158,7 @@ obj-$(CONFIG_SM_GPUCC_4450) += gpucc-sm4450.o
 
 obj-$(CONFIG_SM_GPUCC_6115) += gpucc-sm6115.o
 
+obj-$(CONFIG_SM_GPUCC_7350) += gpucc-shima.o
 obj-$(CONFIG_SM_GPUCC_8350) += gpucc-sm8350.o
 
 obj-$(CONFIG_SM_GPUCC_CANOE) += gpucc-canoe.o
@@ -181,6 +185,7 @@ obj-$(CONFIG_SM_TCSRCC_CHORA) += tcsrcc-chora.o
 
 obj-$(CONFIG_SM_TCSRCC_SUN) += tcsrcc-sun.o
 
+obj-$(CONFIG_SM_VIDEOCC_7350) += videocc-shima.o
 obj-$(CONFIG_SM_VIDEOCC_8350) += videocc-sm8350.o
 
 obj-$(CONFIG_SM_VIDEOCC_8550) += videocc-sm8550.o
