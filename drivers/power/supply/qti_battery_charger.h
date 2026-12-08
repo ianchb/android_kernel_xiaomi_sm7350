@@ -593,7 +593,7 @@ struct battery_chg_dev {
 };
 
 
-extern const char * const power_supply_usb_type_text[];
+const char *get_usb_type_name(u32 usb_type);
 int battery_chg_write(struct battery_chg_dev *bcdev, void *data, int len);
 int write_property_id(struct battery_chg_dev *bcdev, struct psy_state *pst,
 		u32 prop_id, u32 val);
@@ -601,5 +601,14 @@ int read_property_id(struct battery_chg_dev *bcdev, struct psy_state *pst,
 		u32 prop_id);
 int usb_psy_get_prop(struct power_supply *psy, enum power_supply_property prop,
 		union power_supply_propval *pval);
+
+enum qti_quick_charge_type {
+	QUICK_CHARGE_NORMAL = 0,		/* Charging Power <= 10W */
+	QUICK_CHARGE_FAST,			/* 10W < Charging Power <= 20W */
+	QUICK_CHARGE_FLASH,			/* 20W < Charging Power <= 30W */
+	QUICK_CHARGE_TURBE,			/* 30W < Charging Power <= 50W */
+	QUICK_CHARGE_SUPER,			/* Charging Power > 50W */
+	QUICK_CHARGE_MAX,
+};
 
 #endif /* _QTI_BATTERY_CHARGER_H */

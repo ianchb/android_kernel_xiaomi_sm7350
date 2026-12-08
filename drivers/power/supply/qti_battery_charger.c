@@ -83,7 +83,7 @@ static const unsigned int bcdev_usb_extcon_cable[] = {
 };
 
 /* Standard usb_type definitions similar to power_supply_sysfs.c */
-const char * const power_supply_usb_type_text[] = {
+static const char * const power_supply_usb_type_text[] = {
 	"Unknown", "USB", "USB_DCP", "USB_CDP", "USB_ACA", "USB_C",
 	"USB_PD", "PD_DRP", "PD_PPS", "BrickID", "USB_HVDCP",
 	"USB_HVDCP3","USB_HVDCP3P5", "USB_FLOAT"
@@ -422,6 +422,8 @@ static void handle_battery_info(struct battery_chg_dev *bcdev, void *data,
 }
 
 #define MODEL_DEBUG_BOARD	"Debug_Board"
+static struct power_supply_desc usb_psy_desc[NUM_USB_PORTS];
+
 static void handle_message(struct battery_chg_dev *bcdev, void *data,
 				size_t len)
 {
@@ -671,7 +673,6 @@ static void battery_chg_update_uusb_type(struct battery_chg_dev *bcdev,
 	}
 }
 
-static struct power_supply_desc usb_psy_desc[NUM_USB_PORTS];
 
 static void battery_chg_update_usb_type_work(struct work_struct *work)
 {
@@ -976,7 +977,7 @@ static const char *get_wls_type_name(u32 wls_type)
 	return qc_power_supply_wls_type_text[wls_type];
 }
 
-static const char *get_usb_type_name(u32 usb_type)
+const char *get_usb_type_name(u32 usb_type)
 {
 	u32 i;
 
@@ -1063,7 +1064,7 @@ typedef enum {
 
 struct quick_charge {
 	int adap_type;
-	enum power_supply_quick_charge_type adap_cap;
+	enum qti_quick_charge_type adap_cap;
 };
 
 struct quick_charge adapter_cap[11] = {
@@ -1080,10 +1081,10 @@ struct quick_charge adapter_cap[11] = {
 	{0, 0},
 };
 
-static u8 get_quick_charge_type(struct battery_chg_dev *bcdev)
+static int get_quick_charge_type(struct battery_chg_dev *bcdev)
 {
 	int i = 0,verify_digiest = 0;
-	u8 rc;
+	int rc;
 	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
 	enum power_supply_usb_type		real_charger_type = 0;
 	int		batt_health;
@@ -1440,7 +1441,7 @@ static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 					int val)
 {
 	int rc;
-	//u32 fcc_ua, prev_fcc_ua;
+	u32 fcc_ua, prev_fcc_ua;
 
 	if(val == bcdev->curr_thermal_level)
 	      return 0;
@@ -1457,6 +1458,14 @@ static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 	if (val < 0 || val >= bcdev->num_thermal_levels)
 		return -EINVAL;
 
+	if (IS_ENABLED(CONFIG_RENOIR_FOR_BUILD)) {
+		rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_BATTERY],
+				       BATT_CHG_CTRL_LIM, val);
+		if (!rc)
+			bcdev->curr_thermal_level = val;
+		return rc;
+	}
+
 	if (bcdev->thermal_fcc_step == 0)
 		fcc_ua = bcdev->thermal_levels[val];
 	else
@@ -1471,7 +1480,6 @@ static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 		bcdev->curr_thermal_level = val;
 	else
 		bcdev->thermal_fcc_ua = prev_fcc_ua;
-#endif
 
 	return rc;
 }
@@ -1555,7 +1563,7 @@ static int battery_psy_set_prop(struct power_supply *psy,
 {
 	struct battery_chg_dev *bcdev = power_supply_get_drvdata(psy);
 	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
-	int prop_id, rc = 0;
+	int prop_id;
 
 	prop_id = get_property_id(pst, prop);
 	if (prop_id < 0)
@@ -1671,6 +1679,32 @@ static const struct power_supply_desc x1e80100_batt_psy_desc = {
 	.property_is_writeable	= battery_psy_prop_is_writeable,
 };
 
+static ssize_t bc_usb_quick_charge_type_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct power_supply *psy = dev_get_drvdata(dev);
+	struct battery_chg_dev *bcdev = power_supply_get_drvdata(psy);
+
+	return sysfs_emit(buf, "%d\n", get_quick_charge_type(bcdev));
+}
+
+static struct device_attribute bc_usb_quick_charge_type_attr =
+	__ATTR(quick_charge_type, 0444, bc_usb_quick_charge_type_show, NULL);
+
+static struct attribute *bc_usb_attrs[] = {
+	&bc_usb_quick_charge_type_attr.attr,
+	NULL,
+};
+
+static const struct attribute_group bc_usb_group = {
+	.attrs = bc_usb_attrs,
+};
+
+static const struct attribute_group *bc_usb_groups[] = {
+	&bc_usb_group,
+	NULL,
+};
+
 static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 {
 	struct power_supply_config psy_cfg = {};
@@ -1683,12 +1717,8 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 		usb_psy_desc[USB_1_PORT_ID].properties = uusb_props;
 		usb_psy_desc[USB_1_PORT_ID].num_properties = ARRAY_SIZE(uusb_props);
 	}
-	psy = bcdev->psy_list[PSY_TYPE_BATTERY].psy;
-#if defined(CONFIG_BQ_FUEL_GAUGE)
-	psy->tzd = thermal_zone_device_register(psy->desc->name,
-					0, 0, psy, &psy_tzd_ops, NULL, 0, 0);
-#endif
 
+	psy_cfg.attr_grp = bc_usb_groups;
 	bcdev->psy_list[PSY_TYPE_USB].psy =
 		devm_power_supply_register(bcdev->dev, &usb_psy_desc[USB_1_PORT_ID], &psy_cfg);
 	if (IS_ERR(bcdev->psy_list[PSY_TYPE_USB].psy)) {
@@ -1724,6 +1754,8 @@ static int battery_chg_init_psy(struct battery_chg_dev *bcdev)
 			return rc;
 		}
 	}
+
+	psy_cfg.attr_grp = NULL;
 
 	if (bcdev->wls_not_supported) {
 		pr_debug("Wireless charging is not supported\n");
@@ -2600,7 +2632,7 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 	struct device_node *node = bcdev->dev->of_node;
 	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_BATTERY];
 	int rc, len;
-	//u32 prev,i, val;
+	u32 prev, i, val;
 
 	bcdev->wls_not_supported = of_property_read_bool(node,
 			"qcom,wireless-charging-not-supported");
@@ -2613,12 +2645,17 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 
 	bcdev->ship_mode_immediate = of_property_read_bool(node, "qcom,ship-mode-immediate");
 
-#if 0
 	rc = read_property_id(bcdev, pst, BATT_CHG_CTRL_LIM_MAX);
 	if (rc < 0) {
 		pr_err("Failed to read prop BATT_CHG_CTRL_LIM_MAX, rc=%d\n",
 			rc);
 		return rc;
+	}
+
+	if (IS_ENABLED(CONFIG_RENOIR_FOR_BUILD)) {
+		bcdev->num_thermal_levels = MAX_THERMAL_LEVEL;
+		bcdev->thermal_fcc_ua = pst->prop[BATT_CHG_CTRL_LIM_MAX];
+		return 0;
 	}
 
 	rc = of_property_count_elems_of_size(node, "qcom,thermal-mitigation",
