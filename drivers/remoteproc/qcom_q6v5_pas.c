@@ -3163,6 +3163,42 @@ static const struct adsp_data yupik_mpss_resource = {
 	.both_dumps = true,
 };
 
+static const struct adsp_data shima_adsp_resource = {
+	.crash_reason_smem = 423,
+	.firmware_name = "adsp.mdt",
+	.pas_id = 1,
+	.minidump_id = 5,
+	.load_state = "adsp",
+	.ssr_name = "lpass",
+	.sysmon_name = "adsp",
+	.ssctl_id = 0x14,
+};
+
+static const struct adsp_data shima_cdsp_resource = {
+	.crash_reason_smem = 601,
+	.firmware_name = "cdsp.mdt",
+	.pas_id = 18,
+	.minidump_id = 7,
+	.load_state = "cdsp",
+	.ssr_name = "cdsp",
+	.sysmon_name = "cdsp",
+	.ssctl_id = 0x17,
+};
+
+static const struct adsp_data shima_modem_resource = {
+	.crash_reason_smem = 421,
+	.firmware_name = "modem.mdt",
+	.pas_id = 4,
+	.minidump_id = 3,
+	.load_state = "modem",
+	.ssr_name = "mpss",
+	.uses_elf64 = true,
+	.sysmon_name = "modem",
+	.ssctl_id = 0x12,
+	.decrypt_shutdown = true,
+	.both_dumps = true,
+};
+
 static const struct adsp_data yupik_wpss_resource = {
 	.crash_reason_smem = 626,
 	.firmware_name = "wpss.mdt",
@@ -3775,6 +3811,9 @@ static const struct of_device_id adsp_of_match[] = {
 	{ .compatible = "qcom,vienna-cdsp-pas", .data = &vienna_cdsp_resource},
 	{ .compatible = "qcom,vienna-modem-pas", .data = &vienna_mpss_resource},
 	{ .compatible = "qcom,yupik-wpss-pas", .data = &yupik_wpss_resource},
+	{ .compatible = "qcom,shima-adsp-pas", .data = &shima_adsp_resource },
+	{ .compatible = "qcom,shima-cdsp-pas", .data = &shima_cdsp_resource },
+	{ .compatible = "qcom,shima-modem-pas", .data = &shima_modem_resource },
 	{ .compatible = "qcom,yupik-adsp-pas", .data = &yupik_adsp_resource},
 	{ .compatible = "qcom,yupik-cdsp-pas", .data = &yupik_cdsp_resource},
 	{ .compatible = "qcom,yupik-modem-pas", .data = &yupik_mpss_resource},
