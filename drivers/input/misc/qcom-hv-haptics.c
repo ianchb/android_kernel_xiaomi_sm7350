@@ -801,6 +801,7 @@ struct haptics_play_info {
 };
 
 struct haptics_hw_config {
+	u32			custom_effect_vmax_mv;
 	u32			f0_min_hz;
 	u32			f0_max_hz;
 	u32			f0_default_hz;
@@ -3044,7 +3045,7 @@ static int haptics_init_custom_effect(struct haptics_chip *chip)
 	chip->custom_effect->pattern = NULL;
 	chip->custom_effect->brake = NULL;
 	chip->custom_effect->id = UINT_MAX;
-	chip->custom_effect->vmax_mv = chip->config.vmax_mv;
+	chip->custom_effect->vmax_mv = chip->config.custom_effect_vmax_mv ?: chip->config.vmax_mv;
 	chip->custom_effect->t_lra_us = chip->config.t_lra_us;
 	chip->custom_effect->src = FIFO;
 	chip->custom_effect->auto_res_disable = true;
@@ -5345,6 +5346,13 @@ static int haptics_parse_xiaomi_dt(struct haptics_chip *chip)
 	config->xiaomi_legacy_playback =
 		of_property_read_bool(node, "xiaomi,legacy-haptics-playback");
 	config->xiaomi_bob = of_property_read_bool(node, "xiaomi,haptics-powered-by-bob");
+
+	if (of_property_present(node, "xiaomi,custom-effect-vmax-mv") &&
+	    (of_property_read_u32(node, "xiaomi,custom-effect-vmax-mv",
+				  &config->custom_effect_vmax_mv) ||
+	     !config->custom_effect_vmax_mv ||
+	     config->custom_effect_vmax_mv > MAX_HV_VMAX_MV))
+		return dev_err_probe(chip->dev, -EINVAL, "invalid custom-effect voltage\n");
 
 	if (!of_property_present(node, "qcom,lra-f0-min") &&
 	    !of_property_present(node, "qcom,lra-f0-max") &&
