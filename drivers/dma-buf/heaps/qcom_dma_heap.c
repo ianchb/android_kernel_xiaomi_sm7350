@@ -45,6 +45,9 @@ static int qcom_dma_heap_probe(struct platform_device *pdev)
 				       QCOM_DMA_HEAP_FLAG_CP_PIXEL);
 		qcom_secure_system_heap_create("qcom,secure-non-pixel", NULL,
 				       QCOM_DMA_HEAP_FLAG_CP_NON_PIXEL);
+		if (of_property_read_bool(dt_node, "qcom,secure-bitstream-heap"))
+			qcom_secure_system_heap_create("qcom,secure-bitstream", NULL,
+						       QCOM_DMA_HEAP_FLAG_CP_BITSTREAM);
 	}
 	qcom_sys_movable_heap_create();
 

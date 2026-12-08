@@ -37,7 +37,10 @@
 
 #define QCOM_DMA_HEAP_FLAG_SECURE	BIT(31)
 
+struct dma_heap;
+
 bool qcom_is_dma_buf_file(struct file *file);
+int qcom_secure_system_heap_drain(struct dma_heap *heap, size_t bytes);
 
 /**
  * dma_buf_heap_hyp_assign - wrapper function for hyp-assigning a dma_buf

@@ -418,6 +418,26 @@ static long get_pool_size_bytes(struct dma_heap *heap)
 	return total_size << PAGE_SHIFT;
 }
 
+int qcom_secure_system_heap_drain(struct dma_heap *heap, size_t bytes)
+{
+	struct qcom_secure_system_heap *entry;
+	unsigned long pages;
+
+	if (!bytes)
+		return 0;
+
+	pages = min_t(unsigned long, DIV_ROUND_UP(bytes, PAGE_SIZE), INT_MAX);
+	list_for_each_entry(entry, &secure_heaps, list) {
+		if (entry->heap != heap)
+			continue;
+		dynamic_page_pool_shrink_high_and_low(entry->pool_list,
+						      NUM_ORDERS, pages);
+		return 0;
+	}
+	return -EINVAL;
+}
+EXPORT_SYMBOL_GPL(qcom_secure_system_heap_drain);
+
 int qcom_secure_system_heap_freeze(void)
 {
 	struct qcom_secure_system_heap *sys_heap;
@@ -510,6 +530,7 @@ void qcom_secure_system_heap_create(const char *name, const char *secure_system_
 
 	dma_coerce_mask_and_coherent(dma_heap_get_dev(heap), DMA_BIT_MASK(64));
 
+	sys_heap->heap = heap;
 	list_add(&sys_heap->list, &secure_heaps);
 
 	pr_info("%s: DMA-BUF Heap: Created '%s'\n", __func__, name);

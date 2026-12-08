@@ -13,6 +13,7 @@
 #include "qcom_dynamic_page_pool.h"
 
 struct qcom_secure_system_heap {
+	struct dma_heap *heap;
 	struct dynamic_page_pool **pool_list;
 	int vmid;
 	struct list_head list;
