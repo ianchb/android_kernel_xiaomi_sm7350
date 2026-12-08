@@ -23,6 +23,9 @@
 #define BCL_DRIVER_NAME       "bcl_pmic5"
 #define MAX_BCL_NAME_LENGTH   40
 #define BCL_MONITOR_EN        0x46
+#define BCL_IADC_BF_DGL_CTL   0x59
+#define BCL_IADC_BF_DGL_16MS  0x0E
+#define BCL_MONITOR_EN_TEMP   0xDA
 #define BCL_IRQ_STATUS        0x08
 #define BCL_REVISION1         0x0
 #define BCL_REVISION2         0x01
@@ -1252,9 +1255,38 @@ static int bcl_version_init_and_check(struct bcl_device *bcl_perph)
 	return 0;
 }
 
-static void bcl_configure_bcl_peripheral(struct bcl_device *bcl_perph)
+static bool bcl_uses_xiaomi_tuning(struct bcl_device *bcl)
 {
-	bcl_write_register(bcl_perph, BCL_MONITOR_EN, BIT(7));
+	return of_device_is_compatible(bcl->dev->of_node, "xiaomi,renoir-bcl-v5");
+}
+
+static void bcl_configure_bcl_peripheral(struct bcl_device *bcl)
+{
+	int ret;
+
+	bcl_write_register(bcl, BCL_MONITOR_EN, BIT(7));
+
+	if (!bcl_uses_xiaomi_tuning(bcl))
+		return;
+	ret = regmap_update_bits(bcl->regmap, bcl->fg_bcl_addr + BCL_IADC_BF_DGL_CTL,
+				 GENMASK(3, 0), BCL_IADC_BF_DGL_16MS);
+	if (ret)
+		dev_warn(bcl->dev, "cannot set BCL deglitch time: %d\n", ret);
+}
+
+static void bcl_shutdown(struct platform_device *pdev)
+{
+	struct bcl_device *bcl = platform_get_drvdata(pdev);
+	int ret;
+
+	if (!bcl_uses_xiaomi_tuning(bcl))
+		return;
+	ret = regmap_update_bits(bcl->regmap, bcl->fg_bcl_addr + BCL_MONITOR_EN,
+				 BIT(7), 0);
+	if (!ret)
+		ret = bcl_write_register(bcl, BCL_MONITOR_EN_TEMP, 5);
+	if (ret)
+		dev_warn(bcl->dev, "cannot stop BCL monitor: %d\n", ret);
 }
 
 static void bcl_remove(struct platform_device *pdev)
@@ -1522,7 +1554,8 @@ static const struct bcl_desc pmiv010x_data = {
 };
 
 static const struct of_device_id bcl_match[] = {
-	{ .compatible = "qcom,bcl-v5", .data = &pmih010x_data},
+	{ .compatible = "xiaomi,renoir-bcl-v5", .data = &pmih010x_data },
+	{ .compatible = "qcom,bcl-v5", .data = &pmih010x_data },
 	{ .compatible = "qcom,pmh0101-bcl-v5", .data = &pmh0101_data},
 	{ .compatible = "qcom,pmiv010x-bcl-v5", .data = &pmiv010x_data},
 	{ .compatible = "qcom,pm8550-bcl-v5", .data = &pm8550_data},
@@ -1534,6 +1567,7 @@ MODULE_DEVICE_TABLE(of, bcl_match);
 static struct platform_driver bcl_driver = {
 	.probe  = bcl_probe,
 	.remove = bcl_remove,
+	.shutdown = bcl_shutdown,
 	.driver = {
 		.name           = BCL_DRIVER_NAME,
 		.pm = &bcl_pm_ops,
