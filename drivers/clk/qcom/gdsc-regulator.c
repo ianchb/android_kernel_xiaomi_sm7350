@@ -471,8 +471,10 @@ static int gdsc_disable(struct regulator_dev *rdev)
 
 	regmap_read(sc->regmap, REG_OFFSET, &regval);
 	if (regval & HW_CONTROL_MASK) {
-		dev_warn(&rdev->dev, "Invalid Disable while %s is under HW control\n",
-				sc->rdesc.name);
+		/* After a FAST-mode handoff hardware owns power collapse. */
+		if (!sc->is_gdsc_hw_ctrl_mode)
+			dev_warn(&rdev->dev, "Unexpected HW control of %s on disable\n",
+				 sc->rdesc.name);
 		goto done;
 	}
 
