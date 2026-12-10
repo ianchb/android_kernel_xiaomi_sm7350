@@ -48,6 +48,12 @@ static int qcom_dma_heap_probe(struct platform_device *pdev)
 		if (of_property_read_bool(dt_node, "qcom,secure-bitstream-heap"))
 			qcom_secure_system_heap_create("qcom,secure-bitstream", NULL,
 						       QCOM_DMA_HEAP_FLAG_CP_BITSTREAM);
+		if (of_property_read_bool(dt_node, "qcom,secure-camera-heap"))
+			qcom_secure_system_heap_create("qcom,secure-camera", NULL,
+						       QCOM_DMA_HEAP_FLAG_CP_CAMERA);
+		if (of_property_read_bool(dt_node, "qcom,secure-touch-heap"))
+			qcom_secure_system_heap_create("qcom,secure-touch", NULL,
+						       QCOM_DMA_HEAP_FLAG_CP_TOUCH);
 	}
 	qcom_sys_movable_heap_create();
 
@@ -69,6 +75,7 @@ static int qcom_dma_heap_probe(struct platform_device *pdev)
 			ret = qcom_sc_tcm_carveout_heap_create(heap_data);
 			break;
 		case HEAP_TYPE_CMA:
+		case HEAP_TYPE_SECURE_CMA:
 			ret = qcom_add_cma_heap(heap_data);
 			break;
 		case HEAP_TYPE_TVM_CARVEOUT:

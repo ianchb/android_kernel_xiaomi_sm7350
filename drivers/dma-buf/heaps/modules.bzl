@@ -41,6 +41,8 @@ def register_modules(registry):
                 True: [
                     # do not sort
                     "drivers/dma-buf/heaps/qcom_cma_heap.c",
+                    "drivers/dma-buf/heaps/qcom_dma_heap_secure_utils.c",
+                    "drivers/dma-buf/heaps/qcom_dma_heap_secure_utils.h",
                 ],
             },
             "CONFIG_QCOM_DMABUF_HEAPS_CARVEOUT": {

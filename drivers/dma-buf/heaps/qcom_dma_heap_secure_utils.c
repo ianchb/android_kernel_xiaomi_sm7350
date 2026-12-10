@@ -5,6 +5,7 @@
  */
 
 #include <linux/slab.h>
+#include <linux/gunyah/gh_rm_drv.h>
 #include <soc/qcom/secure_buffer.h>
 #include <linux/qcom_dma_heap.h>
 #include <linux/firmware/qcom/qcom_scm.h>
@@ -39,6 +40,12 @@ int get_secure_vmid(unsigned long flags)
 		return VMID_CP_CDSP;
 	if (flags & QCOM_DMA_HEAP_FLAG_CP_MSS_MSA)
 		return VMID_MSS_MSA;
+	if (flags & QCOM_DMA_HEAP_FLAG_CP_TRUSTED_VM) {
+		gh_vmid_t vmid;
+		int ret = ghd_rm_get_vmid(GH_TRUSTED_VM, &vmid);
+
+		return ret ?: vmid;
+	}
 
 	return -EINVAL;
 }

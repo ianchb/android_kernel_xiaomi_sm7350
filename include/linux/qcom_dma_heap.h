@@ -39,6 +39,8 @@
 
 struct dma_heap;
 
+struct dma_buf *qcom_secure_cma_heap_alloc(struct dma_heap *heap, size_t len, u32 token);
+struct dma_buf *qcom_secure_system_heap_alloc_fresh(struct dma_heap *heap, size_t len);
 bool qcom_is_dma_buf_file(struct file *file);
 int qcom_secure_system_heap_drain(struct dma_heap *heap, size_t bytes);
 

@@ -65,6 +65,7 @@
 #include "qcom_system_heap.h"
 
 static LIST_HEAD(secure_heaps);
+static DEFINE_MUTEX(secure_heaps_lock);
 
 static inline struct dynamic_page_pool **get_sys_heap_page_pool(void)
 {
@@ -256,10 +257,27 @@ static struct page *alloc_largest_available(struct dynamic_page_pool **pools,
 						     alloc_reclaim);
 }
 
-static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
-					       unsigned long len,
-					       u32 fd_flags,
-					       u64 heap_flags)
+static void fresh_secure_buffer_free(struct qcom_sg_buffer *buffer)
+{
+	struct qcom_secure_system_heap *sys_heap = dma_heap_get_drvdata(buffer->heap);
+	struct scatterlist *sg;
+	int i, ret;
+
+	ret = hyp_unassign_sg_from_flags(&buffer->sg_table, sys_heap->vmid, true);
+	if (!ret) {
+		for_each_sgtable_sg(&buffer->sg_table, sg, i)
+			__free_pages(sg_page(sg), compound_order(sg_page(sg)));
+	} else {
+		pr_err_ratelimited("secure system heap: reclaim failed (%d), retaining %lu bytes\n",
+				   ret, buffer->len);
+	}
+	atomic_long_sub(buffer->len, &sys_heap->total_allocated);
+	sg_free_table(&buffer->sg_table);
+	kfree(buffer);
+}
+
+static struct dma_buf *secure_system_allocate(struct dma_heap *heap, size_t len,
+					      u32 fd_flags, bool fresh)
 {
 	struct qcom_secure_system_heap *sys_heap;
 	struct qcom_sg_buffer *buffer;
@@ -290,7 +308,7 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 	buffer->heap = heap;
 	buffer->len = len;
 	buffer->uncached = true;
-	buffer->free = system_heap_free;
+	buffer->free = fresh ? fresh_secure_buffer_free : system_heap_free;
 
 	while (size_remaining > 0) {
 		/*
@@ -300,11 +318,21 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 		if (fatal_signal_pending(current))
 			goto free_buffer;
 
-		page = alloc_largest_available(sys_heap->pool_list,
+		if (fresh) {
+			int i;
+
+			page_from_secure_pool = false;
+			page = NULL;
+			for (i = 0; i < NUM_ORDERS && !page; i++)
+				if (orders[i] <= max_order && (PAGE_SIZE << orders[i]) <= size_remaining)
+					page = alloc_pages(order_flags[i], orders[i]);
+		} else {
+			page = alloc_largest_available(sys_heap->pool_list,
 					       size_remaining,
 					       max_order,
 					       &page_from_secure_pool,
 					       alloc_reclaim);
+		}
 		if (!page)
 			goto free_buffer;
 
@@ -342,11 +370,15 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 	page_list_merge(&secure_pages, &non_secure_pages, sg, non_secure_sg);
 
 	if (num_non_secure_pages) {
-		dma_map_sgtable(dma_heap_get_dev(heap), &non_secure_table, DMA_BIDIRECTIONAL, 0);
+		ret = dma_map_sgtable(dma_heap_get_dev(heap), &non_secure_table,
+				      DMA_BIDIRECTIONAL, 0);
+		if (ret)
+			goto free_non_secure_sg;
 		dma_unmap_sgtable(dma_heap_get_dev(heap), &non_secure_table, DMA_BIDIRECTIONAL, 0);
 
 		hyp_ret = hyp_assign_sg_from_flags(&non_secure_table, sys_heap->vmid, true);
 		if (hyp_ret) {
+			ret = hyp_ret;
 			if (hyp_ret != -EADDRNOTAVAIL)
 				/* Set hyp_ret = 0 so that we free the non-secure pages */
 				hyp_ret = 0;
@@ -355,8 +387,8 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 		}
 	}
 
-	perms = msm_secure_get_vmid_perms(sys_heap->vmid);
 	vmid = get_secure_vmid(sys_heap->vmid);
+	perms = msm_secure_get_vmid_perms(vmid);
 	buffer->vmperm = mem_buf_vmperm_alloc_staticvm(table, &vmid, &perms,
 				1, qcom_sg_release, (void *)buffer);
 
@@ -387,7 +419,8 @@ vmperm_release:
 
 hyp_unassign:
 	/* We check PagePrivate() below to see if we've reclaimed a particular page */
-	hyp_ret = hyp_unassign_sg_from_flags(&non_secure_table, sys_heap->vmid, true);
+	if (num_non_secure_pages)
+		hyp_ret = hyp_unassign_sg_from_flags(&non_secure_table, sys_heap->vmid, true);
 
 free_non_secure_sg:
 	if (num_non_secure_pages)
@@ -477,6 +510,30 @@ int qcom_secure_system_heap_restore(void)
 	return 0;
 }
 
+struct dma_buf *qcom_secure_system_heap_alloc_fresh(struct dma_heap *heap, size_t len)
+{
+	struct qcom_secure_system_heap *entry;
+
+	if (!len || len > SIZE_MAX - (PAGE_SIZE - 1) || (PAGE_ALIGN(len) >> PAGE_SHIFT) > INT_MAX)
+		return ERR_PTR(-EINVAL);
+	mutex_lock(&secure_heaps_lock);
+	list_for_each_entry(entry, &secure_heaps, list) {
+		if (entry->heap == heap) {
+			mutex_unlock(&secure_heaps_lock);
+			return secure_system_allocate(heap, PAGE_ALIGN(len), O_RDWR | O_CLOEXEC, true);
+		}
+	}
+	mutex_unlock(&secure_heaps_lock);
+	return ERR_PTR(-ENODEV);
+}
+EXPORT_SYMBOL_GPL(qcom_secure_system_heap_alloc_fresh);
+
+static struct dma_buf *system_heap_allocate(struct dma_heap *heap, unsigned long len,
+					    u32 fd_flags, u64 heap_flags)
+{
+	return secure_system_allocate(heap, len, fd_flags, false);
+}
+
 static const struct dma_heap_ops system_heap_ops = {
 	.allocate = system_heap_allocate,
 	.get_pool_size = get_pool_size_bytes,
@@ -531,7 +588,9 @@ void qcom_secure_system_heap_create(const char *name, const char *secure_system_
 	dma_coerce_mask_and_coherent(dma_heap_get_dev(heap), DMA_BIT_MASK(64));
 
 	sys_heap->heap = heap;
+	mutex_lock(&secure_heaps_lock);
 	list_add(&sys_heap->list, &secure_heaps);
+	mutex_unlock(&secure_heaps_lock);
 
 	pr_info("%s: DMA-BUF Heap: Created '%s'\n", __func__, name);
 
