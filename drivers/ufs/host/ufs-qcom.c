@@ -1645,7 +1645,12 @@ static int ufs_qcom_populate_default_cpu_mask(struct ufs_qcom_host *host)
 		goto out;
 	}
 
-	num_clusters = cluster_mask_len/sizeof(u32);
+	if (cluster_mask_len != host->num_cpus * sizeof(*prop)) {
+		dev_warn(host->hba->dev, "cluster masks do not match CPU topology\n");
+		return -EINVAL;
+	}
+
+	num_clusters = cluster_mask_len / sizeof(*prop);
 	for (i = 0; i < num_clusters; i++)
 		host->cpu_info[i].default_cluster_mask.bits[0] = be32_to_cpu(prop[i]);
 
