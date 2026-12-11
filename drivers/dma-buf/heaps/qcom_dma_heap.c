@@ -30,15 +30,19 @@ static const struct file_operations *dma_buf_cached_fops;
 
 static int qcom_dma_heap_probe(struct platform_device *pdev)
 {
+	const struct device_node *dt_node = pdev->dev.of_node;
+	const char *system_alias = "system";
 	int ret = 0;
 	int i;
 	struct platform_data *heaps;
 
-	qcom_system_heap_create("qcom,system", "system", false);
+	/* The shipped Renoir Codec2 store only supports the ION usage mapper. */
+	if (of_property_read_bool(dt_node, "xiaomi,legacy-codec2-ion"))
+		system_alias = NULL;
+	qcom_system_heap_create("qcom,system", system_alias, false);
 #ifdef CONFIG_QCOM_DMABUF_HEAPS_SYSTEM_UNCACHED
 	qcom_system_heap_create("qcom,system-uncached", NULL, true);
 #endif
-	const struct device_node *dt_node = pdev->dev.of_node;
 
 	if (!of_property_read_bool(dt_node, "qcom,hgy-secure-heap")) {
 		qcom_secure_system_heap_create("qcom,secure-pixel", NULL,
