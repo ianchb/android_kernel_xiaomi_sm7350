@@ -126,6 +126,10 @@ static struct thermal_zone_device_ops tsens_tm_min_thermal_zone_ops = {
 	.get_temp = tsens_get_zeroc_status,
 };
 
+static const struct thermal_zone_device_ops tsens_polled_zone_ops = {
+	.get_temp = tsens_get_temp,
+};
+
 static int get_device_tree_data(struct platform_device *pdev,
 				struct tsens_device *tmdev)
 {
@@ -222,6 +226,9 @@ static int get_device_tree_data(struct platform_device *pdev,
 
 static int tsens_thermal_zone_register(struct tsens_device *tmdev)
 {
+	struct device *dev = &tmdev->pdev->dev;
+	bool polled_zones = of_property_read_bool(dev->of_node,
+						 "qcom,polled-sensor-zones");
 	int i = 0, sensor_missing = 0;
 
 	for (i = 0; i < TSENS_MAX_SENSORS; i++) {
@@ -237,6 +244,25 @@ static int tsens_thermal_zone_register(struct tsens_device *tmdev)
 				pr_debug("Error registering sensor:%d\n", i);
 				sensor_missing++;
 				continue;
+			}
+
+			/*
+			 * Secondary zones share temperature reads and leave IRQ trips
+			 * to the physical sensor's primary zone.
+			 */
+			if (polled_zones) {
+				int id;
+
+				for (id = i + TSENS_MAX_SENSORS;
+				     id < 3 * TSENS_MAX_SENSORS; id += TSENS_MAX_SENSORS) {
+					struct thermal_zone_device *tz;
+
+					tz = devm_thermal_of_zone_register(dev, id,
+						&tmdev->sensor[i], &tsens_polled_zone_ops);
+					if (IS_ERR(tz) && PTR_ERR(tz) != -ENODEV)
+						dev_warn(dev, "Polled sensor %d: %ld\n",
+							 id, PTR_ERR(tz));
+				}
 			}
 		} else {
 			pr_debug("Sensor not enabled:%d\n", i);

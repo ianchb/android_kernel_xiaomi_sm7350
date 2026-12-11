@@ -312,6 +312,10 @@ static struct thermal_zone_device_ops qmi_sensor_ops = {
 	.set_trips = qmi_sensor_set_trips,
 };
 
+static const struct thermal_zone_device_ops qmi_polled_sensor_ops = {
+	.get_temp = qmi_sensor_read,
+};
+
 static struct qmi_msg_handler handlers[] = {
 	{
 		.type = QMI_INDICATION,
@@ -325,12 +329,12 @@ static struct qmi_msg_handler handlers[] = {
 
 static int qmi_register_sensor_device(struct qmi_sensor *qmi_sens)
 {
+	struct device *dev = qmi_sens->dev;
+	int id = qmi_sens->sens_type + qmi_sens->ts->inst_id;
 	int ret = 0;
 
-	qmi_sens->tz_dev = devm_thermal_of_zone_register(
-				qmi_sens->dev,
-				qmi_sens->sens_type + qmi_sens->ts->inst_id,
-				qmi_sens, &qmi_sensor_ops);
+	qmi_sens->tz_dev = devm_thermal_of_zone_register(dev, id,
+						       qmi_sens, &qmi_sensor_ops);
 	if (IS_ERR(qmi_sens->tz_dev)) {
 		ret = PTR_ERR(qmi_sens->tz_dev);
 		if (ret != -ENODEV)
@@ -341,6 +345,16 @@ static int qmi_register_sensor_device(struct qmi_sensor *qmi_sens)
 	}
 
 	pr_debug("Sensor register success for %s\n", qmi_sens->qmi_name);
+
+	if (of_property_read_bool(dev->of_node, "qcom,polled-sensor-zones")) {
+		struct thermal_zone_device *tz;
+
+		tz = devm_thermal_of_zone_register(dev, id + 0x100, qmi_sens,
+						   &qmi_polled_sensor_ops);
+		if (IS_ERR(tz) && PTR_ERR(tz) != -ENODEV)
+			dev_err(dev, "Failed to register polled zone for %s: %ld\n",
+				qmi_sens->qmi_name, PTR_ERR(tz));
+	}
 
 	return 0;
 }
