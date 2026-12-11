@@ -1889,6 +1889,8 @@ static const struct msm_pinctrl_soc_data shima_pinctrl = {
 	.nqup_regs = ARRAY_SIZE(shima_qup_regs),
 	.wakeirq_map = shima_pdc_map,
 	.nwakeirq_map = ARRAY_SIZE(shima_pdc_map),
+	/* Enable APSS ownership with a virtual function outside the mux table. */
+	.egpio_func = 11,
 };
 
 /* By default, all the gpios that are mpm wake capable are enabled.
