@@ -444,6 +444,169 @@ static int pdc_setup_pin_mapping(struct device_node *np)
 
 #define QCOM_PDC_SIZE 0x10000
 
+#include <linux/irq.h>
+#include <linux/interrupt.h>
+#include <linux/irqdesc.h>
+#include <linux/irqchip/arm-gic-v3.h>
+#include <linux/list.h>
+#include <linux/module.h>
+#include <linux/of.h>
+#include <linux/preempt.h>
+#include <linux/slab.h>
+#include <trace/hooks/gic_v3.h>
+
+struct renoir_replay_chip {
+	struct irq_chip chip;
+	struct irq_chip *parent;
+	struct list_head node;
+	struct tasklet_struct replay;
+	unsigned int irq;
+};
+
+static LIST_HEAD(replay_chips);
+static DEFINE_RAW_SPINLOCK(replay_lock);
+static DEFINE_PER_CPU(struct renoir_replay_chip *, replaying_irq);
+
+static struct irq_data *renoir_gic_replay_data(struct irq_data *d)
+{
+	for (; d; d = d->parent_data) {
+		if (!d->chip || !d->chip->name || strcmp(d->chip->name, "GICv3"))
+			continue;
+		if ((d->hwirq >= 32 && d->hwirq <= 1019) ||
+		    (d->hwirq >= ESPI_BASE_INTID &&
+		     d->hwirq <= ESPI_BASE_INTID + 1023))
+			return d;
+	}
+	return NULL;
+}
+
+static bool renoir_replay_allowed(struct irq_data *d)
+{
+	struct irq_data *p;
+	struct irq_desc *desc = irq_to_desc(d->irq);
+
+	/* GIC enforces generic resend context for ACK/EOI ordering. Our EOI
+	 * wrapper handles that pairing without clearing the core's flag. */
+	if (!desc || (desc->status_use_accessors & IRQ_NESTED_THREAD) ||
+	    !(irqd_get_trigger_type(d) & IRQ_TYPE_EDGE_BOTH) || irqd_is_level_type(d) ||
+	    !renoir_gic_replay_data(d))
+		return false;
+	for (p = d; p; p = p->parent_data)
+		if (p->chip && (p->chip->flags & IRQCHIP_EOI_THREADED))
+			return false;
+	return true;
+}
+
+static void renoir_replay_eoi(struct irq_data *d)
+{
+	struct renoir_replay_chip *c =
+		container_of(d->chip, struct renoir_replay_chip, chip);
+
+	/* Software dispatch has no hardware ACK to pair with an EOI/DIR. */
+	if (this_cpu_read(replaying_irq) == c && !in_irq())
+		return;
+	if (c->parent->irq_eoi)
+		c->parent->irq_eoi(d);
+}
+
+static void renoir_replay_irq(unsigned long arg)
+{
+	struct renoir_replay_chip *c = (void *)arg;
+	struct irq_desc *desc = irq_to_desc(c->irq);
+	unsigned long flags;
+	struct renoir_replay_chip *was_replaying;
+
+	if (!desc || desc->irq_data.chip != &c->chip)
+		return;
+	local_irq_save(flags);
+	was_replaying = this_cpu_read(replaying_irq);
+	this_cpu_write(replaying_irq, c);
+	desc->handle_irq(desc);
+	this_cpu_write(replaying_irq, was_replaying);
+	local_irq_restore(flags);
+}
+
+static int renoir_replay_retrigger(struct irq_data *d)
+{
+	struct renoir_replay_chip *c =
+		container_of(d->chip, struct renoir_replay_chip, chip);
+
+	if (renoir_replay_allowed(d)) {
+		tasklet_schedule(&c->replay);
+		return 1;
+	}
+	if (c->parent->irq_retrigger)
+		return c->parent->irq_retrigger(d);
+	return irq_chip_retrigger_hierarchy(d);
+}
+
+/* Both the initial scan and the affinity hook hold the descriptor lock. */
+static int renoir_replay_install(struct irq_desc *desc)
+{
+	struct renoir_replay_chip *c;
+	struct irq_data *d = &desc->irq_data;
+	unsigned long flags;
+
+	if (!renoir_replay_allowed(d) || d->chip->irq_eoi == renoir_replay_eoi)
+		return 0;
+	raw_spin_lock_irqsave(&replay_lock, flags);
+	list_for_each_entry(c, &replay_chips, node)
+		if (c->parent == d->chip && c->irq == d->irq)
+			goto found;
+	c = kzalloc(sizeof(*c), GFP_ATOMIC);
+	if (!c) {
+		raw_spin_unlock_irqrestore(&replay_lock, flags);
+		return -ENOMEM;
+	}
+	c->parent = d->chip;
+	c->irq = d->irq;
+	tasklet_init(&c->replay, renoir_replay_irq, (unsigned long)c);
+	c->chip = *d->chip;
+	c->chip.irq_retrigger = renoir_replay_retrigger;
+	c->chip.irq_eoi = renoir_replay_eoi;
+	list_add(&c->node, &replay_chips);
+found:
+	d->chip = &c->chip;
+	raw_spin_unlock_irqrestore(&replay_lock, flags);
+	return 0;
+}
+
+static void renoir_replay_affinity(void *unused, struct irq_data *d,
+		const struct cpumask *mask, u64 *affinity, bool force,
+		void __iomem *base, void __iomem *rbase, u64 redist_stride)
+{
+	struct irq_desc *desc = irq_to_desc(d->irq);
+
+	if (desc)
+		WARN_ON_ONCE(renoir_replay_install(desc));
+}
+
+/* Legacy Shima HYP can assert in vgic_redeliver_lr on GICD_ISPENDR
+ * while an edge is already hardware-backed. Keep the adapter resident.
+ */
+static void shima_replay_init(void)
+{
+	struct irq_desc *desc;
+	unsigned long flags;
+	unsigned int irq;
+	int ret;
+
+	if (!of_machine_is_compatible("qcom,shima"))
+		return;
+	ret = register_trace_android_rvh_gic_v3_set_affinity(renoir_replay_affinity, NULL);
+	if (ret) {
+		pr_err("Shima IRQ replay hook failed: %d\n", ret);
+		return;
+	}
+	for_each_irq_desc(irq, desc) {
+		raw_spin_lock_irqsave(&desc->lock, flags);
+		ret = renoir_replay_install(desc);
+		raw_spin_unlock_irqrestore(&desc->lock, flags);
+		if (ret)
+			pr_err("Shima IRQ %u replay adapter failed: %d\n", irq, ret);
+	}
+}
+
 static int qcom_pdc_init(struct device_node *node, struct device_node *parent)
 {
 	struct irq_domain *parent_domain, *pdc_domain;
@@ -538,6 +701,7 @@ static int qcom_pdc_init(struct device_node *node, struct device_node *parent)
 #if IS_ENABLED(CONFIG_IPC_LOGGING)
 	pdc_ipc_log = ipc_log_context_create(PDC_IPC_LOG_SZ, "pdc", 0);
 #endif
+	shima_replay_init();
 	return 0;
 
 fail:
