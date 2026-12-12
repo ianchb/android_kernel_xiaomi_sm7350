@@ -139,7 +139,11 @@ void panel_event_notification_trigger(enum panel_event_notifier_tag tag,
 	for (i = 0; i < PANEL_EVENT_NOTIFIER_CLIENT_MAX; i++) {
 		mutex_lock(&panel_event_notifier_entries_lock);
 		entry = &panel_event_notifier_entries[i];
-		if (notification->panel != entry->panel) {
+		/* Primary touch may subscribe by tag before a panel is available. */
+		if (!entry->handler ||
+		    (notification->panel != entry->panel &&
+		     (entry->panel || i != PANEL_EVENT_NOTIFIER_CLIENT_PRIMARY_TOUCH ||
+		      tag != PANEL_EVENT_NOTIFICATION_PRIMARY))) {
 			pr_debug("invalid panel found notification_panel\n");
 			mutex_unlock(&panel_event_notifier_entries_lock);
 			continue;
