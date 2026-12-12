@@ -10473,6 +10473,7 @@ EXPORT_SYMBOL(msm_pcie_allow_l1);
 
 int msm_pcie_prevent_l1(struct pci_dev *pci_dev)
 {
+	bool wait_before_config;
 	struct pci_dev *root_pci_dev;
 	struct msm_pcie_dev_t *pcie_dev;
 	u32 cnt = 0;
@@ -10519,10 +10520,11 @@ int msm_pcie_prevent_l1(struct pci_dev *pci_dev)
 	if (pcie_dev->prevent_l1++)
 		goto out;
 
+	/* Leave both Link Control registers untouched until Shima RC0 wakes. */
+	wait_before_config = !pcie_dev->rc_idx && of_machine_is_compatible("qcom,shima");
 	msm_pcie_write_mask(pcie_dev->parf + PCIE20_PARF_PM_CTRL, 0, BIT(5));
-
-	/* Disable L1 on EP and RP for LTSSM stability during link state poll */
-	msm_pcie_config_l1_disable_all(pcie_dev, pcie_dev->dev->bus);
+	if (!wait_before_config)
+		msm_pcie_config_l1_disable_all(pcie_dev, pcie_dev->dev->bus);
 
 	/* confirm link is in L0/L0s */
 	while (!msm_pcie_check_ltssm_state(pcie_dev, MSM_PCIE_LTSSM_L0) &&
@@ -10556,6 +10558,9 @@ int msm_pcie_prevent_l1(struct pci_dev *pci_dev)
 		usleep_range(100, 105);
 	}
 
+	if (wait_before_config)
+		msm_pcie_config_l1_disable_all(pcie_dev, pcie_dev->dev->bus);
+
 	PCIE_DBG2(pcie_dev, "PCIe: RC%d: %02x:%02x.%01x: exit\n",
 		pcie_dev->rc_idx, pci_dev->bus->number,
 		PCI_SLOT(pci_dev->devfn), PCI_FUNC(pci_dev->devfn));
@@ -10565,6 +10570,11 @@ out:
 
 	return ret;
 err:
+	if (wait_before_config) {
+		pcie_dev->prevent_l1--;
+		msm_pcie_write_mask(pcie_dev->parf + PCIE20_PARF_PM_CTRL, BIT(5), 0);
+		goto out;
+	}
 	mutex_unlock(&pcie_dev->aspm_lock);
 	mutex_unlock(&pcie_dev->setup_lock);
 	msm_pcie_allow_l1(pci_dev);
