@@ -436,10 +436,16 @@ struct page *qcom_sys_heap_alloc_largest_available(struct dynamic_page_pool **po
 	return NULL;
 }
 
-int system_qcom_sg_buffer_alloc(struct dma_heap *heap,
+static void system_free_fresh(struct qcom_sg_buffer *buffer)
+{
+	/* FORCE_ALLOC pages must not replenish the shared pools either. */
+	system_heap_deferred_free(&buffer->deferred_free, DF_UNDER_PRESSURE);
+}
+
+static int system_alloc_pages(struct dma_heap *heap,
 				struct qcom_sg_buffer *buffer,
 				unsigned long len,
-				bool movable)
+				bool movable, bool fresh)
 {
 	struct qcom_system_heap *sys_heap;
 	unsigned long size_remaining = len;
@@ -456,7 +462,7 @@ int system_qcom_sg_buffer_alloc(struct dma_heap *heap,
 	buffer->heap = heap;
 	buffer->len = len;
 	buffer->uncached = sys_heap->uncached;
-	buffer->free = qcom_system_heap_free;
+	buffer->free = fresh ? system_free_fresh : qcom_system_heap_free;
 
 	INIT_LIST_HEAD(&pages);
 	i = 0;
@@ -468,11 +474,17 @@ int system_qcom_sg_buffer_alloc(struct dma_heap *heap,
 		if (fatal_signal_pending(current))
 			goto free_mem;
 
-		page = qcom_sys_heap_alloc_largest_available(sys_heap->pool_list,
-							     size_remaining,
-							     max_order,
-							     movable,
-							     false);
+		if (fresh) {
+			int j;
+
+			page = NULL;
+			for (j = 0; j < NUM_ORDERS && !page; j++)
+				if (orders[j] <= max_order && (PAGE_SIZE << orders[j]) <= size_remaining)
+					page = alloc_pages(order_flags[j], orders[j]);
+		} else {
+			page = qcom_sys_heap_alloc_largest_available(sys_heap->pool_list,
+						size_remaining, max_order, movable, false);
+		}
 		if (!page)
 			goto free_mem;
 
@@ -517,10 +529,14 @@ free_mem:
 	return ret;
 }
 
-static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
-					    unsigned long len,
-					    u32 fd_flags,
-					    u64 heap_flags)
+int system_qcom_sg_buffer_alloc(struct dma_heap *heap, struct qcom_sg_buffer *buffer,
+				unsigned long len, bool movable)
+{
+	return system_alloc_pages(heap, buffer, len, movable, false);
+}
+
+static struct dma_buf *system_alloc(struct dma_heap *heap, unsigned long len,
+				    u32 fd_flags, bool fresh)
 {
 	struct qcom_sg_buffer *buffer;
 	DEFINE_DMA_BUF_EXPORT_INFO(exp_info);
@@ -531,7 +547,7 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 	if (!buffer)
 		return ERR_PTR(-ENOMEM);
 
-	ret = system_qcom_sg_buffer_alloc(heap, buffer, len, false);
+	ret = system_alloc_pages(heap, buffer, len, false, fresh);
 	if (ret)
 		goto free_buf_struct;
 
@@ -558,13 +574,36 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 free_vmperm:
 	mem_buf_vmperm_free(buffer->vmperm);
 free_sys_heap_mem:
-	qcom_system_heap_free(buffer);
+	buffer->free(buffer);
 	return ERR_PTR(ret);
 free_buf_struct:
 	kfree(buffer);
 
 	return ERR_PTR(ret);
 }
+
+static struct dma_buf *system_heap_allocate(struct dma_heap *heap, unsigned long len,
+					    u32 fd_flags, u64 heap_flags)
+{
+	return system_alloc(heap, len, fd_flags, false);
+}
+
+struct dma_buf *qcom_system_heap_alloc_fresh(bool uncached, size_t len)
+{
+	struct dma_heap *heap;
+	struct dma_buf *buf;
+
+	if (!len || len > SIZE_MAX - (PAGE_SIZE - 1) ||
+	    (PAGE_ALIGN(len) >> PAGE_SHIFT) > INT_MAX)
+		return ERR_PTR(-EINVAL);
+	heap = dma_heap_find(uncached ? "qcom,system-uncached" : "qcom,system");
+	if (!heap)
+		return ERR_PTR(-ENODEV);
+	buf = system_alloc(heap, PAGE_ALIGN(len), O_RDWR | O_CLOEXEC, true);
+	dma_heap_put(heap);
+	return buf;
+}
+EXPORT_SYMBOL_GPL(qcom_system_heap_alloc_fresh);
 
 static long get_pool_size_bytes(struct dma_heap *heap)
 {
