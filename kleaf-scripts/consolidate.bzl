@@ -1,4 +1,4 @@
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 load("//build/kernel/kleaf:constants.bzl", "aarch64_outs")
 load(
     "//build/kernel/kleaf:kernel.bzl",

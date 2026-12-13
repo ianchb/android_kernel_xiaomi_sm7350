@@ -44,3 +44,9 @@ def define_dist(name, data, destdir):
         destdir = destdir,
         visibility = ["//visibility:public"],
     )
+
+# Keep unused platform targets compatible with the common pkg_install backend.
+def copy_to_dist_dir(name, data, dist_dir, flat = True, log = None,
+                     allow_duplicate_filenames = False, mode_overrides = None,
+                     wipe_dist_dir = False, visibility = None):
+    define_dist(name = name, data = data, destdir = dist_dir)

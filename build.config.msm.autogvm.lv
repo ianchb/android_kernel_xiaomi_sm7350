@@ -10,7 +10,7 @@ VARIANTS=(defconfig debug-defconfig)
 [ -z "${VARIANT}" ] && VARIANT=debug-defconfig
 
 if [ -e "${ROOT_DIR}/soc-repo" ] && [ "${KERNEL_DIR}" = "common" ]; then
-        KERNEL_DIR="soc-repo"
+        KERNEL_DIR="vendor/xiaomi/sm7350"
 fi
 
 BOOT_IMAGE_HEADER_VERSION=2

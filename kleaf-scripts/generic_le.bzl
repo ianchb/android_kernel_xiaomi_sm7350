@@ -1,6 +1,6 @@
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
-load("//build:msm_kernel_extensions.bzl", "get_dtb_list", "get_dtbo_list", "get_dtstree")
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/msm_kernel_extensions.bzl", "get_dtb_list", "get_dtbo_list", "get_dtstree")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 load("//build/kernel/kleaf:constants.bzl", "aarch64_outs")
 load(
     "//build/kernel/kleaf:kernel.bzl",
@@ -27,7 +27,7 @@ def define_qcom_le_setup(name, config_file):
     # defaults including le_boot_opts
     defaults = {
         "KERNEL_DIR": "common",
-        "SOC_DIR": "soc-repo",
+        "SOC_DIR": "vendor/xiaomi/sm7350",
         "export DTC_INCLUDE": "${ROOT_DIR}/${SOC_DIR}/include",
         "BOOT_IMAGE_HEADER_VERSION": le_boot_opts.boot_image_header_version,
         "LZ4_RAMDISK": le_boot_opts.lz4_ramdisk,

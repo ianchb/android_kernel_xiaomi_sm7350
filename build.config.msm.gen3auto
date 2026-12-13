@@ -1,7 +1,7 @@
 ################################################################################
 ## Inheriting configs from ACK
-. "${ROOT_DIR}/soc-repo/build.config.common"
-. "${ROOT_DIR}/soc-repo/build.config.aarch64"
+. "${ROOT_DIR}/vendor/xiaomi/sm7350/build.config.common"
+. "${ROOT_DIR}/vendor/xiaomi/sm7350/build.config.aarch64"
 
 ################################################################################
 ## Variant setup
@@ -10,7 +10,7 @@ VARIANTS=(consolidate perf)
 [ -z "${VARIANT}" ] && VARIANT=perf
 
 if [ -e "${ROOT_DIR}/soc-repo" ] && [ "${KERNEL_DIR}" = "common" ]; then
-	KERNEL_DIR="soc-repo"
+	KERNEL_DIR="vendor/xiaomi/sm7350"
 fi
 
 ABL_SRC=bootable/bootloader/edk2

@@ -1,10 +1,10 @@
 load(
-    "//build:msm_kernel_extensions.bzl",
+    "//vendor/xiaomi/sm7350:kleaf-scripts/msm_kernel_extensions.bzl",
     "define_extras",
     "get_dtb_list",
     "get_dtbo_list",
 )
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 load("//build/kernel/kleaf:hermetic_tools.bzl", "hermetic_genrule")
 load(
     "//build/kernel/kleaf:kernel.bzl",
@@ -17,7 +17,7 @@ load(":kleaf-scripts/image_opts.bzl", "vm_image_opts")
 load(":qcom_modules.bzl", "registry")
 
 def define_make_vm_dtb_img(target, dtb_list, page_size):
-    compiled_dtbs = ["//soc-repo:{}_dtb_build/{}".format(target, t) for t in dtb_list]
+    compiled_dtbs = ["//vendor/xiaomi/sm7350:{}_dtb_build/{}".format(target, t) for t in dtb_list]
     dtb_cmd = "compiled_dtb_list=\"{}\"\n".format(" ".join(["$(location {})".format(d) for d in compiled_dtbs]))
     dtb_cmd += """
       set +x
@@ -65,7 +65,7 @@ def define_single_vm_build(
         define_qcom_dtbs(
             stem = name,
             target = dtb_target,
-            defconfig = "//soc-repo:arch/arm64/configs/generic_vm_defconfig",
+            defconfig = "//vendor/xiaomi/sm7350:arch/arm64/configs/generic_vm_defconfig",
         )
 
     hermetic_genrule(
@@ -190,13 +190,13 @@ def define_typical_vm_build(
         configs = {
             "debug-defconfig": {
                 "config_fragment": debug_config,
-                "base_kernel": "//soc-repo:kernel_aarch64_qtvm_debug",
+                "base_kernel": "//vendor/xiaomi/sm7350:kernel_aarch64_qtvm_debug",
                 "ddk_config_deps": [common_info],
                 "implicit_config_fragment": config,
             } | debug_kwargs,
             "defconfig": {
                 "config_fragment": config,
-                "base_kernel": "//soc-repo:kernel_aarch64_qtvm",
+                "base_kernel": "//vendor/xiaomi/sm7350:kernel_aarch64_qtvm",
                 "ddk_config_deps": [common_info],
             } | config_kwargs,
         },

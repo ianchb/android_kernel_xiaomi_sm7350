@@ -1,4 +1,4 @@
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 load(":kleaf-scripts/msm_common.bzl", "get_out_dir")
 
 def define_abl_dist(target, msm_target, variant):
