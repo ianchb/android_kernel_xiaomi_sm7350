@@ -1,3 +1,5 @@
+load(":kleaf-scripts/dist.bzl", "define_dist", "select_output")
+load("//common:modules.bzl", "get_gki_modules_list")
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("//build:msm_kernel_extensions.bzl", "define_extras", "export_init_boot_prebuilt", "get_vendor_ramdisk_binaries")
@@ -197,16 +199,16 @@ def define_single_android_build(
         boot_partition_size = build_img_opts.boot_partition_size,
     )
 
-    native.filegroup(
+    select_output(
         name = "{}_system_dlkm_image_file".format(stem),
         srcs = ["{}_images".format(base_kernel)],
-        output_group = "system_dlkm.flatten.ext4.img",
+        basename = "system_dlkm.flatten.ext4.img",
     )
 
-    native.filegroup(
+    select_output(
         name = "{}_vendor_dlkm_image_file".format(stem),
         srcs = [":{}_images".format(stem)],
-        output_group = "vendor_dlkm.img",
+        basename = "vendor_dlkm.img",
     )
 
     super_image(
@@ -317,23 +319,131 @@ def define_single_android_build(
         if board_bc_extras:
             dist_data.append("{}_extra_bootconfig".format(stem))
 
-    copy_to_dist_dir(
-        name = "{}_dist".format(stem),
-        data = dist_data,
-        dist_dir = "out/msm-kernel-{}-{}/dist".format(name, variant),
-        flat = True,
-        log = "info",
-        allow_duplicate_filenames = True,
-        mode_overrides = {
-            # do not sort
-            "**/*.elf": "755",
-            "**/vmlinux": "755",
-            "**/Image": "755",
-            "**/*.dtb*": "755",
-            "**/LinuxLoader*": "755",
-            "**/*": "644",
-        },
-    )
+    if stem == "lahaina_perf":
+        hermetic_genrule(
+            name = "renoir_system_modules",
+            srcs = ["{}_images".format(base_kernel)],
+            outs = ["renoir_system/" + mod.split("/")[-1] for mod in get_gki_modules_list("arm64")],
+            cmd = """
+                mkdir -p $(RULEDIR)/renoir_system
+                for src in $(SRCS); do
+                    case "$$src" in
+                        */system_dlkm_staging_archive.tar.gz)
+                            tar -xzf "$$src" -C $(RULEDIR)/renoir_system --strip-components=4 --wildcards './flatten/lib/modules/*.ko'
+                            ;;
+                    esac
+                done
+            """,
+        )
+        dist_data.extend([
+            ":renoir_system_modules",
+            "//vendor/nxp/opensource/driver:lahaina_perf_nxp-nci",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_adsp_loader_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_apr_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_bolero_cdc_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_hdmi_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_machine_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_mbhc_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_mius_iio",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_mmhardware_sysfs_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_native_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_pinctrl_lpi_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_pinctrl_wcd_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_platform_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_q6_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_q6_notifier_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_q6_pdr_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_rx_macro_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_snd_event_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_stub_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_swr_ctrl_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_swr_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_swr_dmic_legacy_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_swr_haptics_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_tfa98xx_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_tx_macro_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_va_macro_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_wcd937x_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_wcd937x_slave_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_wcd938x_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_wcd938x_slave_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_wcd9xxx_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_wcd_core_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_wsa883x_dlkm",
+            "//vendor/qcom/opensource/audio-kernel/legacy:lahaina_perf_wsa_macro_dlkm",
+            "//vendor/qcom/opensource/bt-kernel:lahaina_perf_bt_fm_slim",
+            "//vendor/qcom/opensource/bt-kernel:lahaina_perf_btpower",
+            "//vendor/qcom/opensource/bt-kernel:lahaina_perf_radio-i2c-rtc6226-qca",
+            "//vendor/qcom/opensource/camera-kernel:lahaina_perf_camera",
+            "//vendor/qcom/opensource/cvp-kernel:lahaina_perf_msm-cvp",
+            "//vendor/qcom/opensource/dataipa:lahaina_perf_gsim",
+            "//vendor/qcom/opensource/dataipa:lahaina_perf_ipam",
+            "//vendor/qcom/opensource/dataipa:lahaina_perf_ipanetm",
+            "//vendor/qcom/opensource/datarmnet-ext/mem:lahaina_perf_rmnet_mem",
+            "//vendor/qcom/opensource/datarmnet-ext/offload:lahaina_perf_offload",
+            "//vendor/qcom/opensource/datarmnet-ext/shs:lahaina_perf_shs",
+            "//vendor/qcom/opensource/datarmnet:lahaina_perf_rmnet_core",
+            "//vendor/qcom/opensource/datarmnet:lahaina_perf_rmnet_ctl",
+            "//vendor/qcom/opensource/display-drivers:lahaina_perf_msm_drm",
+            "//vendor/qcom/opensource/graphics-kernel:lahaina_perf_msm_kgsl",
+            "//vendor/qcom/opensource/hwid:lahaina_perf_hwid",
+            "//vendor/qcom/opensource/ir-spi:lahaina_perf_ir_spi",
+            "//vendor/qcom/opensource/mm-drivers/msm_ext_display:lahaina_perf_msm_ext_display",
+            "//vendor/qcom/opensource/mmrm-driver:lahaina_perf_msm-mmrm",
+            "//vendor/qcom/opensource/pm8008-regulator:lahaina_perf_pm8008_legacy",
+            "//vendor/qcom/opensource/renoir-fastrpc:lahaina_perf_renoir_fastrpc",
+            "//vendor/qcom/opensource/renoir-fingerprint:lahaina_perf_fpc1020_tee",
+            "//vendor/qcom/opensource/renoir-ion:lahaina_perf_renoir_ion",
+            "//vendor/qcom/opensource/renoir-subsystem-loader:lahaina_perf_renoir_subsystem_loader",
+            "//vendor/qcom/opensource/renoir-thermal:lahaina_perf_mi_thermal_interface",
+            "//vendor/qcom/opensource/securemsm-kernel:lahaina_perf_hdcp_qseecom_dlkm",
+            "//vendor/qcom/opensource/securemsm-kernel:lahaina_perf_qce50_dlkm",
+            "//vendor/qcom/opensource/securemsm-kernel:lahaina_perf_qcedev-mod_dlkm",
+            "//vendor/qcom/opensource/securemsm-kernel:lahaina_perf_qcrypto-msm_dlkm",
+            "//vendor/qcom/opensource/securemsm-kernel:lahaina_perf_qrng_dlkm",
+            "//vendor/qcom/opensource/securemsm-kernel:lahaina_perf_qseecom_dlkm",
+            "//vendor/qcom/opensource/securemsm-kernel:lahaina_perf_smcinvoke_dlkm",
+            "//vendor/qcom/opensource/synx-kernel:lahaina_perf_synx-driver_synx",
+            "//vendor/qcom/opensource/touch-drivers/focaltech_3658u:lahaina_perf_focaltech_3658u",
+            "//vendor/qcom/opensource/touch-drivers/gt9897t:lahaina_perf_goodix_core",
+            "//vendor/qcom/opensource/touch-drivers/gt9897t:lahaina_perf_goodix_ts_gesture",
+            "//vendor/qcom/opensource/touch-drivers/gt9897t:lahaina_perf_goodix_ts_tools",
+            "//vendor/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
+            "//vendor/qcom/opensource/video-driver/legacy:lahaina_perf_legacy_vidc",
+            "//vendor/qcom/opensource/wlan/platform:lahaina_perf_cnss2",
+            "//vendor/qcom/opensource/wlan/platform:lahaina_perf_cnss_nl",
+            "//vendor/qcom/opensource/wlan/platform:lahaina_perf_cnss_plat_ipc_qmi_svc",
+            "//vendor/qcom/opensource/wlan/platform:lahaina_perf_cnss_prealloc",
+            "//vendor/qcom/opensource/wlan/platform:lahaina_perf_cnss_utils",
+            "//vendor/qcom/opensource/wlan/platform:lahaina_perf_wlan_firmware_service",
+            "//vendor/qcom/opensource/wlan/qcacld-3.0:lahaina_perf_qca_cld_qca6490",
+        ])
+
+    if stem == "lahaina_perf":
+        define_dist(
+            name = "{}_dist".format(stem),
+            data = dist_data,
+            destdir = "out/msm-kernel-{}-{}/dist".format(name, variant),
+        )
+    else:
+        copy_to_dist_dir(
+            name = "{}_dist".format(stem),
+            visibility = ["//visibility:public"],
+            data = dist_data,
+            dist_dir = "out/msm-kernel-{}-{}/dist".format(name, variant),
+            flat = True,
+            log = "info",
+            allow_duplicate_filenames = True,
+            mode_overrides = {
+                # do not sort
+                "**/*.elf": "755",
+                "**/vmlinux": "755",
+                "**/Image": "755",
+                "**/*.dtb*": "755",
+                "**/LinuxLoader*": "755",
+                "**/*": "644",
+            },
+        )
 
     define_abl_dist(stem, name, variant)
 

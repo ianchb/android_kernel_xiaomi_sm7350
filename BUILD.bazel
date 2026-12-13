@@ -323,7 +323,7 @@ label_flag(
 
 label_flag(
     name = "msm_kernel_build_images",
-    build_setting_default = "//common:kernel_aarch64_images",
+    build_setting_default = "//common:kernel_aarch64_system_dlkm_image",
     visibility = [
         "//private/devices/google/aarch64/qcom:__subpackages__",
         "//private/google-modules/qcom:__subpackages__",
@@ -369,6 +369,11 @@ define_vienna()
 define_vienna_le()
 
 define_lahaina()
+
+alias(
+    name = "renoir_dist",
+    actual = "//soc-repo:lahaina_perf_dist",
+)
 
 define_hamoa()
 

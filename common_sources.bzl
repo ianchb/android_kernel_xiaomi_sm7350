@@ -11,6 +11,12 @@ module sources due to DDK limitations that exist today.
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 
 COPY_FILES = [
+    "drivers/i2c/i2c-dev.c",
+    "drivers/spi/spidev.c",
+    "drivers/net/usb/lan78xx.c",
+    "drivers/net/usb/lan78xx.h",
+    "drivers/net/phy/microchip.c",
+
     "drivers/leds/trigger/ledtrig-pattern.c",
     "drivers/char/virtio_console.c",
     "drivers/dma/qcom/gpi.c",

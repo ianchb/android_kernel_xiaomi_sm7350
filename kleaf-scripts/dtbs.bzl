@@ -26,7 +26,7 @@ def define_qcom_dtb_setup():
         name = "build.config.qcom.dtb",
         srcs = [
             ":dtb_build_config",
-            "//common:build.config.common",
+            "//common:build.config.constants",
         ],
     )
 
@@ -83,6 +83,7 @@ def define_qcom_dtbs(
         post_defconfig_fragments = [
             ":{}_merged_defconfig".format(stem),
         ],
+        kcflags = ["-D__ANDROID_COMMON_KERNEL__"],
         make_goals = [
             "dtbs",
         ],
