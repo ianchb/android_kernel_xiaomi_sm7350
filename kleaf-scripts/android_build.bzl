@@ -232,7 +232,9 @@ def define_single_android_build(
             ":{}_merged_kernel_uapi_headers".format(stem),
             "msm_uapi_headers",
         ] + techpack_uapi_headers,
-        tools = [":kleaf-scripts/prepare_userspace_headers.py"],
+        tools = [":kleaf-scripts/prepare_userspace_headers.py"] + (
+            [":kleaf-scripts/compat/linux/rmnet_data.h"] if stem == "lahaina_perf" else []
+        ),
         outs = ["{}_kernel-uapi-headers.tar.gz".format(stem)],
         cmd = """
             mkdir -p intermediate_dir
@@ -240,6 +242,10 @@ def define_single_android_build(
             do
             tar xf $$file -C intermediate_dir
             done
+        """ + ("""
+            # adpl and netmgrd still link against the legacy librmnetctl ABI.
+            cp $(location :kleaf-scripts/compat/linux/rmnet_data.h) intermediate_dir/usr/include/linux/
+        """ if stem == "lahaina_perf" else "") + """
             python3 $(location :kleaf-scripts/prepare_userspace_headers.py) intermediate_dir
             tar czf $(OUTS) -C intermediate_dir usr/
             rm -rf intermediate_dir
