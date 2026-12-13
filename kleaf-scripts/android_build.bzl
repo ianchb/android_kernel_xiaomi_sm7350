@@ -20,6 +20,7 @@ load(":kleaf-scripts/consolidate.bzl", "define_consolidated_kernel")
 load(":kleaf-scripts/dtbs.bzl", "define_qcom_dtbs")
 load(":kleaf-scripts/modules_unprotected.bzl", "get_unprotected_vendor_modules_list")
 load(":kleaf-scripts/techpack_modules.bzl", "define_techpack_modules")
+load(":kleaf-scripts/techpack_uapi_headers.bzl", "define_techpack_uapi_headers")
 load(":qcom_libraries.bzl", "library_registry")
 load(":qcom_modules.bzl", "registry")
 
@@ -222,13 +223,16 @@ def define_single_android_build(
         out = "super_unsparsed.img",
     )
 
+    techpack_uapi_headers = define_techpack_uapi_headers(stem, base_kernel)
+
     hermetic_genrule(
         name = "{}_merge_msm_uapi_headers".format(stem),
         srcs = [
             # do not sort
             ":{}_merged_kernel_uapi_headers".format(stem),
             "msm_uapi_headers",
-        ],
+        ] + techpack_uapi_headers,
+        tools = [":kleaf-scripts/prepare_userspace_headers.py"],
         outs = ["{}_kernel-uapi-headers.tar.gz".format(stem)],
         cmd = """
             mkdir -p intermediate_dir
@@ -236,10 +240,23 @@ def define_single_android_build(
             do
             tar xf $$file -C intermediate_dir
             done
+            python3 $(location :kleaf-scripts/prepare_userspace_headers.py) intermediate_dir
             tar czf $(OUTS) -C intermediate_dir usr/
             rm -rf intermediate_dir
         """,
     )
+
+    if stem == "lahaina_perf":
+        copy_file(
+            name = "renoir_uapi_headers",
+            src = ":{}_merge_msm_uapi_headers".format(stem),
+            out = "renoir_uapi/kernel-uapi-headers.tar.gz",
+        )
+        define_dist(
+            name = "renoir_uapi_headers_dist",
+            data = [":renoir_uapi_headers"],
+            destdir = "out/renoir/headers",
+        )
 
     merged_kernel_uapi_headers(
         name = "{}_merged_kernel_uapi_headers".format(stem),
