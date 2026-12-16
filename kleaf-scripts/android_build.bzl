@@ -414,6 +414,7 @@ def define_single_android_build(
             "//vendor/xiaomi/sm7350-modules/qcom/opensource/pm8008-regulator:lahaina_perf_pm8008_legacy",
             "//vendor/xiaomi/sm7350-modules/qcom/opensource/renoir-fastrpc:lahaina_perf_renoir_fastrpc",
             "//vendor/xiaomi/sm7350-modules/qcom/opensource/renoir-fingerprint:lahaina_perf_fpc1020_tee",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/ntsync:lahaina_perf_ntsync",
             "//vendor/xiaomi/sm7350-modules/qcom/opensource/renoir-ion:lahaina_perf_renoir_ion",
             "//vendor/xiaomi/sm7350-modules/qcom/opensource/renoir-subsystem-loader:lahaina_perf_renoir_subsystem_loader",
             "//vendor/xiaomi/sm7350-modules/qcom/opensource/renoir-thermal:lahaina_perf_mi_thermal_interface",
