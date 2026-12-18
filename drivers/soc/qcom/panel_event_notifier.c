@@ -97,7 +97,7 @@ void panel_event_notifier_unregister(void *cookie)
 {
 	struct panel_event_notifier_entry *entry = cookie;
 
-	if (!cookie)
+	if (!cookie || IS_ERR(cookie))
 		return;
 
 	mutex_lock(&panel_event_notifier_entries_lock);
@@ -151,7 +151,7 @@ void panel_event_notification_trigger(enum panel_event_notifier_tag tag,
 
 		/* skip client entries not subscribed to tag */
 		if (entry->tag != tag) {
-			pr_err("tag mismatch entry->tag:%d tag:%d\n", entry->tag, tag);
+			pr_warn("tag mismatch entry->tag:%d tag:%d\n", entry->tag, tag);
 			mutex_unlock(&panel_event_notifier_entries_lock);
 			continue;
 		}

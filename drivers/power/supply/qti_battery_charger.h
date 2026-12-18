@@ -12,6 +12,7 @@
 #include <linux/rwsem.h>
 #include <linux/soc/qcom/qti_pmic_glink.h>
 #include <linux/soc/qcom/panel_event_notifier.h>
+#include <drm/drm_panel.h>
 #ifdef CONFIG_QTI_CHARGER_NFC_VREG
 #include "qti_charger_boost_lib.h"
 #endif
@@ -33,6 +34,8 @@
 #define ADAPTER_XIAOMI_PD_100W    0x10
 
 /* opcode for battery charger */
+#define BC_USB2_STATUS_GET		0xC0
+#define BC_USB2_STATUS_SET		0xC1
 #define BC_XM_STATUS_GET		0x50
 #define BC_XM_STATUS_SET		0x51
 #define BC_SET_NOTIFY_REQ		0x04
@@ -121,6 +124,8 @@ enum ship_mode_type {
 };
 
 /* property ids */
+#define BATT_PROP_MAX_BASE	BATT_CHG_NOW
+
 enum battery_property_id {
 	BATT_STATUS,
 	BATT_HEALTH,
@@ -152,6 +157,7 @@ enum battery_property_id {
 	BATT_CHG_CTRL_END_THR,
 	BATT_CURR_AVG,
 	BATT_PARALLEL_CELL_COUNT,
+	BATT_CHG_NOW,
 	BATT_PROP_MAX,
 };
 
@@ -548,6 +554,8 @@ struct battery_charger_config {
 };
 
 struct battery_chg_dev {
+	struct drm_panel_follower panel_follower;
+	bool is_panel_follower;
 	struct device			*dev;
 	struct class			battery_class;
 	struct pmic_glink_client	*client;

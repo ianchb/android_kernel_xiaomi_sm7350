@@ -17,17 +17,26 @@ COPY_FILES = [
     "drivers/net/usb/lan78xx.h",
     "drivers/net/phy/microchip.c",
 
+    "drivers/leds/leds.h",
+    "drivers/leds/trigger/ledtrig-netdev.c",
     "drivers/leds/trigger/ledtrig-pattern.c",
+    "drivers/leds/leds-aw200xx.c",
+    "drivers/char/hw_random/virtio-rng.c",
     "drivers/char/virtio_console.c",
     "drivers/dma/qcom/gpi.c",
+    "drivers/dma-buf/heaps/system_heap.c",
     "drivers/dma/dmaengine.h",
     "drivers/dma/virt-dma.h",
     "drivers/extcon/extcon-usb-gpio.c",
     "drivers/gpio/gpio-pca953x.c",
     "drivers/gpio/gpio-virtio.c",
     "drivers/gpu/drm/bridge/aux-bridge.c",
+    "drivers/i2c/i2c-mux.c",
+    "drivers/i2c/muxes/i2c-mux-gpio.c",
     "drivers/i2c/busses/i2c-qcom-geni.c",
     "drivers/i2c/busses/i2c-virtio.c",
+    "drivers/iio/buffer/kfifo_buf.c",
+    "drivers/iio/common/scmi_sensors/scmi_iio.c",
     "drivers/spi/spi-geni-qcom.c",
     "drivers/virtio/virtio_dma_buf.c",
     "drivers/virtio/virtio_input.c",
@@ -217,6 +226,8 @@ COPY_FILES = [
     "net/mac80211/wpa.h",
     # mac80211.ko files end
     "drivers/soc/qcom/qcom-pbs.c",
+    "drivers/pci/controller/pci-host-common.h",
+    "drivers/pci/pci.h",
 ]
 
 def define_common_upstream_files():
@@ -280,4 +291,14 @@ def define_common_upstream_files():
         ],
         outs = ["drivers/net/virtio_net_fixed.c"],
         cmd = "patch --follow-symlinks -o $@ -i $(execpath :drivers/net/virtio_net_fix.diff) $(execpath //common:drivers/net/virtio_net.c)",
+    )
+
+    native.genrule(
+        name = "patched-drivers/leds/trigger/ledtrig-netdev.c",
+        srcs = [
+            "//common:drivers/leds/trigger/ledtrig-netdev.c",
+            ":drivers/leds/ledtrig-netdev_fix.diff",
+        ],
+        outs = ["drivers/leds/trigger/ledtrig-netdev_fixed.c"],
+        cmd = "patch --follow-symlinks -o $@ -i $(execpath :drivers/leds/ledtrig-netdev_fix.diff) $(execpath //common:drivers/leds/trigger/ledtrig-netdev.c)",
     )
