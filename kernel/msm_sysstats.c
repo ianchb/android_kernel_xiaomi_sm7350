@@ -128,10 +128,10 @@ MODULE_PARM_DESC(reader_gid,
 
 static bool sysstats_caller_authorized(const struct sk_buff *skb)
 {
-	if (netlink_capable(skb, CAP_NET_ADMIN))
+	if (in_egroup_p(make_kgid(&init_user_ns, sysstats_reader_gid)))
 		return true;
 
-	if (in_egroup_p(make_kgid(&init_user_ns, sysstats_reader_gid)))
+	if (netlink_capable(skb, CAP_NET_ADMIN))
 		return true;
 
 	pr_err_ratelimited("msm_sysstats: denied access to pid %d (%s): missing CAP_NET_ADMIN and gid %u\n",
